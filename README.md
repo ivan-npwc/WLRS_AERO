@@ -21,6 +21,11 @@ What it does:
 - **To labelling** and the **labelling program** (`labeling\WLRS_LABEL.bat`): copy chosen photos with their
   prediction to a labelling folder and correct the walrus outlines by hand.
 
+> **The model is preliminary.** It was trained on the hand-labelled walruses of **a single survey photo**. On
+> other days, places and light it misses walruses and takes stones, shadows or surf for walruses more often. If
+> it needs retraining for your surveys, write to the author at **ivan@npwc.us** and send your labelled frames:
+> see [Retraining the model](#retraining-the-model-send-your-labelled-frames).
+
 ---
 
 ## Contents
@@ -387,7 +392,8 @@ program started with `WLRS_AERO.bat`; the viewer opened on its own shows the sta
 
 Where the model's outlines are wrong (missed walruses, a stone taken for a walrus, two animals in one mask), the
 frame can be corrected by hand. Corrected frames are a collection of checked outlines, for example to measure
-the model or to train a better one later (training is not part of this program).
+the model or to train a better one (training is not part of this program: send the corrected frames to the
+author, ivan@npwc.us, see [Retraining the model](#retraining-the-model-send-your-labelled-frames)).
 
 ### To labelling (viewer)
 
@@ -543,9 +549,10 @@ read it ([Size limit](#size-limit-patches-of-sea-surf-sand)), so the files never
 
 ## Model and method
 
-`models\walrus_seg.onnx` is a YOLO26s-seg segmentation model (one class, walrus), trained on hand-labelled
-frames for 34 epochs. **All training frames come from one flight (20250920T1610)**: on other days the light,
-the blur and the size of the walruses differ, and the model is less sure there (see below).
+`models\walrus_seg.onnx` is a **preliminary** YOLO26s-seg segmentation model (one class, walrus), trained for 34
+epochs on the hand-labelled walruses of **a single survey photo** (flight 20250920T1610). On other days the
+light, the blur and the size of the walruses differ, and the model is less sure there (see below). For a better
+model, see [Retraining the model](#retraining-the-model-send-your-labelled-frames).
 
 Prediction of a photo (e.g. 8000 × 6000 px):
 
@@ -600,6 +607,22 @@ The limit is applied when the Predict files are read (the files keep everything)
 - the sex-age status points are taken from the same masks;
 - **labelling program**: the masks over 2.5× are neither a starting walrus nor a hint (the file in `prelabels\`
   keeps them, as the Predict file; hand labels are never filtered).
+
+### Retraining the model: send your labelled frames
+
+The model was trained on one photo only, and this program does not train models. If the model needs retraining
+for your surveys (other places, seasons, light, cameras or flight heights), **write to the author at
+[ivan@npwc.us](mailto:ivan@npwc.us)** and send your labelled data:
+
+1. In the viewer, send frames typical of your surveys to labelling (**To labelling**). Frames of different days,
+   light, ground and walrus density are worth more than many frames of one day.
+2. Correct them in the labelling program: delete the false walruses, draw the missed ones, fix wrong outlines.
+   Mark every fully checked frame **Done** (`D`).
+3. Send the whole labelling folder `<data folder>\Labeling` (photos in `images\`, outlines in `labels\`,
+   `state.json`) as one ZIP file, for example as a link to a cloud folder (the photos are large).
+
+A retrained model is the two files `models\walrus_seg.onnx` and `models\walrus_seg.json`: put them in place of
+the old ones.
 
 ---
 
