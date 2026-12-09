@@ -1,0 +1,15 @@
+{
+ "classes": [
+  "walrus"
+ ],
+ "train_imgsz": 640,
+ "infer_imgsz": 640,
+ "base_model": "weights/yolo26s-seg.pt",
+ "source_weights": "runs/wlrs/yolo26s-seg/weights/best.pt",
+ "epoch": 34,
+ "draft": false,
+ "tile_px": 1536,
+ "tile_overlap_px": 512,
+ "walrus_len_px_train_median": 307,
+ "walrus_len_px_frame_median": 399
+}

@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WLRS AERO labelling</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #15181c; --panel: #1d2127; --line: #2c323a; --text: #e6e8eb; --muted: #8b939e;
+    --accent: #3fa7ff; --mask: 255, 196, 0; --sel: 0, 225, 255; --ghost: 255, 110, 90; --hand: 90, 230, 120; --ok: #3fb950; --side: 340px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+  body { display: grid; grid-template-columns: min(var(--side), 60vw) 1fr; height: 100vh; overflow: hidden; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; position: relative; }
+  #resizer { position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: col-resize; z-index: 5; }
+  #resizer:hover, #resizer.on { background: rgba(63,167,255,.35); }
+  .block { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 14px; margin: 0 0 4px; letter-spacing: .3px; }
+  label.cap { display: block; color: var(--muted); font-size: 11px; margin: 0 0 3px; text-transform: uppercase; letter-spacing: .4px; }
+  select, button, input[type=text], input[type=number] { background: #262b33; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 7px; font: inherit; width: 100%; }
+  input[type=range] { width: 100%; }
+  button { cursor: pointer; white-space: nowrap; } button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
+  .row { display: flex; gap: 6px; align-items: center; } .row > * { flex: 1; min-width: 0; }
+  .check { display: flex; gap: 6px; align-items: center; cursor: pointer; font-size: 13px; }
+  .check input { margin: 0; width: 16px; height: 16px; }
+  .muted { color: var(--muted); } .small { font-size: 12px; }
+  .pane { display: none; flex-direction: column; flex: 1; min-height: 0; }
+  .pane.on { display: flex; }
+  #list { flex: 1; overflow-y: auto; min-height: 0; }
+  .item { display: flex; gap: 8px; align-items: center; padding: 3px 10px; cursor: pointer; border-bottom: 1px solid #22272e; }
+  .item:hover { background: #232830; } .item.sel { background: #1f3550; }
+  .item img { width: 72px; height: 54px; object-fit: cover; border-radius: 3px; background: #2a2f37; flex: none; }
+  .item .nm { flex: 1; overflow: hidden; min-width: 0; }
+  .item .nm div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .nm .d { color: var(--muted); font-size: 11px; }
+  .item .cnt { color: rgb(var(--mask)); font-variant-numeric: tabular-nums; text-align: right; }
+  .item .ok { color: var(--ok); font-weight: 700; width: 14px; text-align: center; }
+  .stat { margin-top: 6px; font-size: 12px; color: var(--muted); } .stat b { color: var(--text); }
+  #saveState.dirty { color: #ffb86b; } #saveState.err { color: #ff7b72; }
+  .keys { font-size: 11.5px; color: var(--muted); line-height: 1.55; }
+  .keys b { color: var(--text); font-weight: 600; }
+  main { position: relative; min-width: 0; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+  canvas.pan { cursor: grabbing; }
+  .hand { color: rgb(var(--hand)); }
+  #dirName { word-break: break-all; padding-top: 5px; }
+  #hud { position: absolute; left: 12px; top: 10px; background: rgba(0,0,0,.6); padding: 6px 10px; border-radius: 6px;
+    pointer-events: none; font-variant-numeric: tabular-nums; }
+  #hud b { color: rgb(var(--mask)); }
+  #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted);
+    text-align: center; padding: 30px; pointer-events: none; }
+  #msg.hidden, .hidden { display: none !important; }
+  #doneBox { margin-top: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  #doneBox.on { border-color: var(--ok); background: rgba(63,185,80,.08); }
+</style>
+</head>
+<body>
+<aside>
+  <div id="resizer" title="Drag to resize the panel"></div>
+  <div class="block">
+    <h1>WLRS AERO · labelling</h1>
+    <div class="row" style="align-items:flex-start">
+      <div class="small muted" id="dirName">…</div>
+      <button id="btnDir" style="flex:none;width:auto" title="Work in another folder: the data folder that has the Labeling folder in it (or will have it), or the Labeling folder itself">Folder…</button>
+    </div>
+  </div>
+  <div class="pane on" id="paneL">
+    <div class="block">
+      <div class="row"><select id="filter">
+        <option value="all">all frames</option><option value="todo">not done</option><option value="done">done</option>
+      </select></div>
+      <div class="stat" id="fStat"></div>
+    </div>
+    <div id="list"></div>
+    <div class="block">
+      <label class="cap">Frame</label>
+      <div class="row small"><span>Start from prediction ≥ <b id="confVal">0.50</b></span></div>
+      <input type="range" id="conf" min="0.05" max="0.95" step="0.05" value="0.5">
+      <div class="stat">Walruses: <b id="nPoly">0</b> <span id="nHand" class="hand"></span> · <span id="saveState">—</span></div>
+      <div class="row" style="margin-top:8px">
+        <button id="btnDel" title="Delete the selected masks (Del). Ctrl+Z brings them back" disabled>Delete selected</button>
+      </div>
+      <div class="row small" style="margin-top:6px"><span>Opacity <b id="opVal">30%</b></span></div>
+      <input type="range" id="op" min="0" max="1" step="0.05" value="0.3" title="Fill of the masks (0% = outlines only: the animal under the mask is seen)">
+      <div id="doneBox"><label class="check"><input type="checkbox" id="done"> Done: outlines checked (<b>D</b>)</label></div>
+      <div class="row" style="margin-top:6px">
+        <button id="btnGhosts" title="Show / hide the predictions that are not labels (G)">Hide hints</button>
+        <button id="btnRemove" title="Remove this frame from the labelling folder (to the Recycle Bin)">Remove frame</button>
+      </div>
+    </div>
+    <div class="block keys">
+      <b>Click</b> a mask: select it · <b>Shift+click</b> add / remove one · <b>Shift+drag</b> around an area (straight:
+      a rectangle): all masks in it · <b>Del</b> delete the selected · <b>Esc</b> none<br>
+      <b>Hold and drag</b>: draw a new walrus along its outline, it is closed when you let go
+      (<span class="hand">drawn by hand</span>)<br>
+      One selected: drag a point · drag from its edge: new point · <b>Alt+click</b> point: delete it<br>
+      <b>Ctrl+click</b> a red hint (a prediction below the start, e.g. a missed walrus): take it as a walrus<br>
+      <b>Ctrl+Z</b> / <b>Ctrl+Y</b> undo / redo · wheel zoom · right or middle drag: pan · <b>F</b> whole frame<br>
+      <b>M</b> masks · <b>G</b> hints · <b>D</b> done · <b>←</b> <b>→</b> frames · saved automatically
+    </div>
+  </div>
+</aside>
+<main>
+  <canvas id="cv"></canvas>
+  <div id="hud" class="hidden"></div>
+  <div id="msg">Loading…</div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtN = n => n == null ? "—" : Number(n).toLocaleString("en-US");
+const cv = $("cv"), ctx = cv.getContext("2d");
+const S = {
+  info: null, frames: [], shown: [], cur: -1, stem: null, bmp: null, W: 0, H: 0,
+  polys: [], ghosts: [], pre: [], fromPre: false, saved: true, sel: -1, drawing: [],
+  view: { s: 1, x: 0, y: 0 }, fitted: true, undo: [], redo: [], conf: 0.5, done: false,
+  showMasks: true, showGhosts: true, mouse: null, drag: null, saveTimer: null, token: 0,
+  // several selected masks are in multi (S.sel is the one selected alone, whose points can be edited);
+  // deleted: boxes of the deleted predicted masks (never shown again as hints); op: fill opacity.
+  // A mask drawn by hand has hand: true (its own colour; kept in state.json with the frame)
+  multi: new Set(), lasso: null, deleted: [],
+  op: localStorage.getItem("wlrsLabelOp") != null ? +localStorage.getItem("wlrsLabelOp") : 0.3
+};
+
+// ---------------------------------------------------------------- server helpers
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? { cache: "no-store" } :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: "bad answer" }));
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+  return j;
+}
+function message(t) { const m = $("msg"); m.innerHTML = t || ""; m.classList.toggle("hidden", !t); }
+
+// ---------------------------------------------------------------- geometry
+function bboxOf(pts) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return [x0, y0, x1, y1];
+}
+function inPoly(x, y, pts) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function area(pts) { let a = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j][0] + pts[i][0]) * (pts[j][1] - pts[i][1]); return Math.abs(a / 2); }
+const polyArea = area;
+function segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+  let t = l ? ((px - ax) * dx + (py - ay) * dy) / l : 0; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+function mkPoly(pts, extra) { const p = Object.assign({ pts }, extra || {}); p.box = bboxOf(pts); return p; }
+function toPts(flat) { const pts = []; for (let k = 0; k + 1 < flat.length; k += 2) pts.push([flat[k] * S.W, flat[k + 1] * S.H]); return pts; }
+function centroid(pts) { let x = 0, y = 0; for (const p of pts) { x += p[0]; y += p[1]; } return [x / pts.length, y / pts.length]; }
+// a traced outline has a point every few pixels: keep only the points needed (Douglas-Peucker, tol px)
+function simplify(pts, tol) {
+  if (pts.length < 4) return pts.slice();
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const st = [[0, pts.length - 1]];
+  while (st.length) {
+    const [a, b] = st.pop(); let md = 0, mi = -1;
+    for (let i = a + 1; i < b; i++) {
+      const d = segDist(pts[i][0], pts[i][1], pts[a][0], pts[a][1], pts[b][0], pts[b][1]);
+      if (d > md) { md = d; mi = i; }
+    }
+    if (mi >= 0 && md > tol) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+
+// ---------------------------------------------------------------- selection
+const isSel = k => k === S.sel || S.multi.has(k);
+const nSel = () => (S.sel >= 0 ? 1 : 0) + S.multi.size;
+function clearSel() { S.sel = -1; S.multi.clear(); }
+function normSel() {                 // one alone: S.sel (its points can be edited); several: S.multi
+  if (S.sel >= 0 && S.multi.size) { S.multi.add(S.sel); S.sel = -1; }
+  if (S.sel < 0 && S.multi.size === 1) { S.sel = [...S.multi][0]; S.multi.clear(); }
+}
+function deleteSel() {
+  const ks = [...S.multi, S.sel].filter(k => k >= 0 && S.polys[k]).sort((a, b) => b - a);
+  if (!ks.length) return;
+  pushUndo();
+  for (const k of ks) {
+    const p = S.polys[k];
+    if (!p.hand) S.deleted.push(p.box.slice());   // a deleted prediction: never shown again (no hint)
+    S.polys.splice(k, 1);
+  }
+  clearSel(); changed();
+}
+// the masks inside an area traced with the mouse: those whose centre is in it
+function selectArea(area, add) {
+  if (!add) clearSel();
+  let b = bboxOf(area);
+  // a straight drag from corner to corner (almost no area inside the line): the rectangle it spans
+  if (polyArea(area) < 0.1 * (b[2] - b[0]) * (b[3] - b[1])) area = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]];
+  S.polys.forEach((p, k) => {
+    const [cx, cy] = centroid(p.pts);
+    if (cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3] && inPoly(cx, cy, area)) {
+      if (k === S.sel) return;
+      S.multi.add(k);
+    }
+  });
+  normSel();
+}
+function setOp(v) {
+  S.op = v; localStorage.setItem("wlrsLabelOp", v);
+  $("op").value = v; $("opVal").textContent = Math.round(v * 100) + "%"; draw();
+}
+
+// ---------------------------------------------------------------- frames list
+async function loadFrames() {
+  S.frames = await api("/api/frames");
+  applyFilter();
+}
+function applyFilter() {
+  const f = $("filter").value;
+  S.shown = S.frames.map((_, i) => i).filter(i => f === "all" || (f === "done") === S.frames[i].done);
+  const nd = S.frames.filter(x => x.done).length;
+  $("fStat").innerHTML = "<b>" + S.frames.length + "</b> frames · <b>" + nd + "</b> done · " +
+    "<b>" + fmtN(S.frames.filter(x => x.done).reduce((a, x) => a + (x.labels || 0), 0)) + "</b> walruses in done frames";
+  const list = $("list"); list.innerHTML = "";
+  for (const i of S.shown) {
+    const fr = S.frames[i], el = document.createElement("div");
+    el.className = "item" + (i === S.cur ? " sel" : ""); el.dataset.i = i;
+    const p = fr.stem.split("__");
+    el.innerHTML = '<img loading="lazy" src="/thumb?stem=' + encodeURIComponent(fr.stem) + dirQ() + '" alt="">' +
+      '<div class="nm"><div>' + esc(p[p.length - 1]) + '</div><div class="d">' + esc(p.slice(0, -1).join(" / ")) + "</div></div>" +
+      '<div class="cnt">' + (fr.labels == null ? (fr.pre ? '<span class="muted">pred.</span>' : "") : fmtN(fr.labels)) + "</div>" +
+      '<div class="ok">' + (fr.done ? "✓" : "") + "</div>";
+    el.onclick = () => openFrame(i);
+    list.appendChild(el);
+  }
+  if (!S.frames.length) message(S.info && !S.info.exists ?
+    "Folder not found:<br><code>" + esc(S.info.root) + "</code><br><br>Choose the data folder with <b>Folder…</b> at the top." :
+    "The labelling folder is empty.<br><br>In the viewer (WLRS_AERO.bat) open a frame and click " +
+    "<b>To labelling</b>; the photo and its prediction are copied to<br><code>" + esc(S.info ? S.info.dir : "Labeling") + "</code>" +
+    "<br><br>Or choose another folder with <b>Folder…</b> at the top.");
+}
+function updateItem(i) {
+  const fr = S.frames[i], el = document.querySelector('#list .item[data-i="' + i + '"]'); if (!el) return;
+  el.querySelector(".cnt").textContent = fr.labels == null ? "" : fmtN(fr.labels);
+  el.querySelector(".ok").textContent = fr.done ? "✓" : "";
+}
+
+// ---------------------------------------------------------------- open a frame
+async function openFrame(i) {
+  if (i < 0 || i >= S.frames.length) return;
+  await flushSave();
+  const tok = ++S.token;
+  S.cur = i; S.stem = S.frames[i].stem;
+  document.querySelectorAll("#list .item.sel").forEach(e => e.classList.remove("sel"));
+  const el = document.querySelector('#list .item[data-i="' + i + '"]');
+  if (el) { el.classList.add("sel"); el.scrollIntoView({ block: "nearest" }); }
+  message("Loading " + esc(S.stem) + " …");
+  const [fr, bmp] = await Promise.all([
+    api("/api/frame?stem=" + encodeURIComponent(S.stem)),
+    fetch("/img?stem=" + encodeURIComponent(S.stem) + dirQ()).then(r => r.blob()).then(b => createImageBitmap(b))]);
+  if (tok !== S.token) { bmp.close && bmp.close(); return; }
+  if (S.bmp && S.bmp.close) S.bmp.close();
+  S.bmp = bmp; S.W = bmp.width; S.H = bmp.height;
+  S.pre = (fr.pre || []).map(([xy, c]) => mkPoly(toPts(xy), { conf: c }));
+  S.preBig = fr.big || 0;              // too big to be walruses (sea, surf, sand): left out by the server
+  S.done = fr.done; $("done").checked = fr.done; $("doneBox").classList.toggle("on", fr.done);
+  S.undo = []; S.redo = []; clearSel(); S.drawing = []; S.lasso = null;
+  S.deleted = (fr.deleted || []).map(b => [b[0] * S.W, b[1] * S.H, b[2] * S.W, b[3] * S.H]);
+  if (fr.labels) {
+    const hand = new Set(fr.hand || []);
+    S.polys = fr.labels.map((xy, k) => mkPoly(toPts(xy), { hand: hand.has(k) })); S.fromPre = false; S.saved = true;
+  }
+  else { S.fromPre = true; S.saved = false; splitPre(); }
+  computeGhosts();
+  message("");
+  if (!S.fitted || !S.view.s || S.view.s === 1) fit(); else fit();
+  updateStats(); draw();
+}
+// no labels yet: the prediction above the slider is the starting point (saved on the first change)
+function splitPre() { S.polys = S.pre.filter(p => p.conf == null || p.conf >= S.conf).map(p => mkPoly(p.pts.map(q => q.slice()))); }
+// hints: predictions that no label matches and that were not deleted (mostly the ones below the start
+// slider: missed walruses); a label matches when the boxes overlap by half (a centroid test fails for
+// curved walruses)
+function boxIoU(a, b) {
+  const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  if (w <= 0 || h <= 0) return 0;
+  const i = w * h;
+  return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i);
+}
+function computeGhosts() {
+  S.ghosts = S.pre.filter(g => !S.polys.some(p => boxIoU(g.box, p.box) >= 0.5) &&
+    !S.deleted.some(b => boxIoU(g.box, b) >= 0.5));
+}
+function updateStats() {
+  $("nPoly").textContent = fmtN(S.polys.length);
+  const nh = S.polys.filter(p => p.hand).length;
+  $("nHand").textContent = nh ? "(" + fmtN(nh) + " drawn by hand)" : "";
+  const st = $("saveState");
+  st.className = S.saved ? "" : "dirty";
+  st.textContent = S.fromPre && !S.undo.length ? "start from the prediction (not saved yet)" : S.saved ? "saved" : "saving…";
+  $("btnGhosts").textContent = S.showGhosts ? "Hide hints (" + S.ghosts.length + ")" : "Show hints (" + S.ghosts.length + ")";
+  const ns = nSel();
+  $("btnDel").disabled = !ns; $("btnDel").textContent = ns ? "Delete selected (" + fmtN(ns) + ")" : "Delete selected";
+  const h = $("hud"); h.classList.toggle("hidden", !S.stem);
+  if (S.stem) h.innerHTML = "<b>" + fmtN(S.polys.length) + "</b> walruses" +
+    (nh ? ' <span class="hand">(' + fmtN(nh) + " drawn by hand)</span>" : "") +
+    " · " + esc(S.stem) + " · zoom " + Math.round(S.view.s * 100) + "%" +
+    (ns ? ' · <span style="color:rgb(var(--sel))">' + fmtN(ns) + " selected</span>" : "") +
+    (S.done ? ' · <span style="color:var(--ok)">done</span>' : "") +
+    (S.preBig ? ' · <span class="muted" title="Masks of the prediction too big to be a walrus (patches of sea, surf, sand or tundra, over 2.5× the large walruses of the photo): not used as a start nor as hints">' +
+      S.preBig + " too big left out of the prediction</span>" : "");
+}
+
+// ---------------------------------------------------------------- edits, undo, save
+function snapshot() {
+  return { polys: S.polys.map(p => ({ pts: p.pts.map(q => q.slice()), hand: !!p.hand })), deleted: S.deleted.map(b => b.slice()) };
+}
+function pushUndo() { S.undo.push(snapshot()); if (S.undo.length > 60) S.undo.shift(); S.redo = []; }
+function restore(snap) {
+  S.polys = snap.polys.map(q => mkPoly(q.pts, { hand: q.hand })); S.deleted = snap.deleted; clearSel(); changed(false);
+}
+function changed(record) {
+  S.fromPre = false; S.saved = false;
+  for (const p of S.polys) p.box = bboxOf(p.pts);
+  computeGhosts(); updateStats(); draw();
+  clearTimeout(S.saveTimer); S.saveTimer = setTimeout(save, 700);
+}
+async function save(extra) {
+  clearTimeout(S.saveTimer); S.saveTimer = null;
+  if (!S.stem) return;
+  const stem = S.stem, i = S.cur;
+  const keep = S.polys.filter(p => p.pts.length >= 3);
+  const polys = keep.map(p => p.pts.flatMap(([x, y]) => [x / S.W, y / S.H]));
+  // with the labels: which of them were drawn by hand, and the boxes of the deleted predictions (0..1)
+  const hand = keep.map((p, k) => p.hand ? k : -1).filter(k => k >= 0);
+  const deleted = S.deleted.map(b => [b[0] / S.W, b[1] / S.H, b[2] / S.W, b[3] / S.H].map(v => +v.toFixed(5)));
+  try {
+    await api("/api/save", Object.assign({ stem, polys, hand, deleted }, extra || {}));
+    if (stem === S.stem) { S.saved = true; S.fromPre = false; }
+    S.frames[i].labels = polys.length; updateItem(i);
+  } catch (e) { const st = $("saveState"); st.className = "err"; st.textContent = "NOT saved: " + e.message; return; }
+  updateStats();
+}
+async function flushSave() { if (S.saveTimer) await save(); }
+async function setDone(v) {
+  if (!S.stem) return;
+  S.done = v; $("done").checked = v; $("doneBox").classList.toggle("on", v);
+  S.frames[S.cur].done = v;
+  await save({ done: v });              // marking done also saves the walruses (e.g. a prediction start)
+  applyFilterKeep(); updateStats();
+}
+function applyFilterKeep() { const y = $("list").scrollTop; applyFilter(); $("list").scrollTop = y; }
+
+// ---------------------------------------------------------------- view
+function resize() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (S.cssW && !S.fitted) { S.view.x += (r.width - S.cssW) / 2; S.view.y += (r.height - S.cssH) / 2; }
+  S.cssW = r.width; S.cssH = r.height;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  if (S.fitted) fit();
+  draw();
+}
+function fit() {
+  if (!S.W) return;
+  const r = cv.getBoundingClientRect();
+  const s = Math.min(r.width / S.W, r.height / S.H) * 0.98;
+  S.view = { s, x: (r.width - S.W * s) / 2, y: (r.height - S.H * s) / 2 }; S.fitted = true;
+}
+const toImg = (mx, my) => [(mx - S.view.x) / S.view.s, (my - S.view.y) / S.view.s];
+let drawQueued = false;
+function draw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawNow); } }
+function drawNow() {
+  drawQueued = false;
+  const d = devicePixelRatio || 1, v = S.view;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!S.bmp) return;
+  ctx.setTransform(d * v.s, 0, 0, d * v.s, d * v.x, d * v.y);
+  ctx.imageSmoothingEnabled = v.s < 1;
+  ctx.drawImage(S.bmp, 0, 0);
+  const lw = 1 / v.s, r = cv.getBoundingClientRect();
+  const [vx0, vy0] = toImg(0, 0), [vx1, vy1] = toImg(r.width, r.height);
+  const visible = b => b[2] >= vx0 && b[0] <= vx1 && b[3] >= vy0 && b[1] <= vy1;
+  const path = pts => { ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); };
+  if (S.showGhosts) {
+    ctx.setLineDash([6 * lw, 4 * lw]); ctx.lineWidth = 1.5 * lw; ctx.strokeStyle = "rgba(" + getVar("--ghost") + ",.95)";
+    for (const g of S.ghosts) if (visible(g.box)) { path(g.pts); ctx.stroke(); }
+    ctx.setLineDash([]);
+    if (v.s > 0.25) {
+      ctx.fillStyle = "rgba(" + getVar("--ghost") + ",1)"; ctx.font = (11 * lw) + "px Segoe UI";
+      for (const g of S.ghosts) if (g.conf != null && visible(g.box)) ctx.fillText(g.conf.toFixed(2), g.box[0], g.box[1] - 2 * lw);
+    }
+  }
+  const fa = (0.8 * S.op).toFixed(3);           // Opacity slider: fill of all masks, the selected ones too
+  if (S.showMasks) {
+    const m = getVar("--mask"), hc = getVar("--hand");      // predicted / drawn by hand
+    ctx.lineWidth = 1.5 * lw;
+    S.polys.forEach((p, k) => {
+      if (isSel(k) || !visible(p.box)) return;
+      const c = p.hand ? hc : m;
+      path(p.pts); if (S.op > 0) { ctx.fillStyle = "rgba(" + c + "," + fa + ")"; ctx.fill(); }
+      ctx.strokeStyle = "rgba(" + c + ",.95)"; ctx.lineWidth = (p.hand ? 2 : 1.5) * lw; ctx.stroke();
+    });
+  }
+  if (S.multi.size) {                           // several selected (Shift+click, an area)
+    const c = getVar("--sel");
+    ctx.lineWidth = 2 * lw; ctx.strokeStyle = "rgb(" + c + ")"; ctx.fillStyle = "rgba(" + c + "," + fa + ")";
+    for (const k of S.multi) {
+      const p = S.polys[k]; if (!p || !visible(p.box)) continue;
+      path(p.pts); if (S.op > 0) ctx.fill(); ctx.stroke();
+    }
+  }
+  if (S.lasso && S.lasso.length > 1) {          // the area being traced
+    ctx.setLineDash([5 * lw, 4 * lw]); ctx.lineWidth = 1.5 * lw; ctx.strokeStyle = "#fff"; ctx.fillStyle = "rgba(255,255,255,.08)";
+    path(S.lasso); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (S.sel >= 0 && S.polys[S.sel]) {
+    const p = S.polys[S.sel], c = getVar("--sel");
+    path(p.pts); if (S.op > 0) { ctx.fillStyle = "rgba(" + c + "," + fa + ")"; ctx.fill(); }
+    ctx.lineWidth = 2 * lw; ctx.strokeStyle = "rgb(" + c + ")"; ctx.stroke();
+    const h = 4 * lw;
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = "rgb(" + c + ")"; ctx.lineWidth = 1.5 * lw;
+    for (const [x, y] of p.pts) { ctx.beginPath(); ctx.rect(x - h, y - h, 2 * h, 2 * h); ctx.fill(); ctx.stroke(); }
+  }
+  if (S.drawing.length) {                       // the outline being drawn (closed when the button is let go)
+    ctx.lineWidth = 2 * lw; ctx.strokeStyle = "rgb(" + getVar("--hand") + ")"; ctx.beginPath();
+    S.drawing.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    if (S.mouse) ctx.lineTo(S.mouse[0], S.mouse[1]);
+    ctx.stroke();
+    ctx.setLineDash([4 * lw, 4 * lw]); ctx.beginPath();   // where it will be closed
+    ctx.moveTo(S.mouse ? S.mouse[0] : S.drawing[0][0], S.mouse ? S.mouse[1] : S.drawing[0][1]);
+    ctx.lineTo(S.drawing[0][0], S.drawing[0][1]); ctx.stroke(); ctx.setLineDash([]);
+  }
+  updateStats();
+}
+const varCache = {};
+function getVar(n) { return varCache[n] || (varCache[n] = getComputedStyle(document.documentElement).getPropertyValue(n).trim()); }
+
+// ---------------------------------------------------------------- mouse
+function hitVertex(p, x, y) { const t = 7 / S.view.s; for (let k = 0; k < p.pts.length; k++) if (Math.hypot(p.pts[k][0] - x, p.pts[k][1] - y) <= t) return k; return -1; }
+function hitEdge(p, x, y) {
+  const t = 6 / S.view.s; let best = -1, bd = t;
+  for (let k = 0; k < p.pts.length; k++) {
+    const a = p.pts[k], b = p.pts[(k + 1) % p.pts.length], dd = segDist(x, y, a[0], a[1], b[0], b[1]);
+    if (dd <= bd) { bd = dd; best = k; }
+  }
+  return best;
+}
+function polyAt(list, x, y) {        // smallest polygon under the point
+  let best = -1, ba = Infinity;
+  list.forEach((p, k) => {
+    if (x < p.box[0] || x > p.box[2] || y < p.box[1] || y > p.box[3] || !inPoly(x, y, p.pts)) return;
+    const a = area(p.pts); if (a < ba) { ba = a; best = k; }
+  });
+  return best;
+}
+function closeDrawing() {
+  const pts = S.drawing.length >= 3 ? simplify(S.drawing, 1.2 / S.view.s) : [];
+  S.drawing = [];
+  if (pts.length >= 3 && area(pts) * S.view.s * S.view.s > 20) { pushUndo(); S.polys.push(mkPoly(pts, { hand: true })); clearSel(); changed(); }
+  else draw();
+}
+// a click (no move) picks the mask under the mouse: alone, or with Shift added to / removed from the selection
+function pick(x, y, shift) {
+  const k = polyAt(S.polys, x, y);
+  if (k >= 0 && shift) {
+    if (k === S.sel) S.sel = -1;
+    else if (S.multi.has(k)) S.multi.delete(k);
+    else { if (S.sel >= 0) { S.multi.add(S.sel); S.sel = -1; } S.multi.add(k); }
+    normSel();
+  } else if (k >= 0) { clearSel(); S.sel = k; }
+  else if (!shift) clearSel();
+  draw();
+}
+const clampPt = ([x, y]) => [Math.max(0, Math.min(S.W, x)), Math.max(0, Math.min(S.H, y))];
+function addTracePoint(list, minPx) {          // a point of a traced line, every few screen pixels
+  const last = list[list.length - 1], p = clampPt(S.mouse);
+  if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) * S.view.s >= minPx) list.push(p);
+}
+cv.addEventListener("contextmenu", e => e.preventDefault());
+cv.addEventListener("mousedown", e => {
+  if (!S.bmp) return;
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, [x, y] = toImg(mx, my);
+  if (e.button === 1 || e.button === 2) {           // pan
+    S.drag = { kind: "pan", mx, my, vx: S.view.x, vy: S.view.y, moved: false };
+    e.preventDefault(); return;
+  }
+  if (e.button !== 0) return;
+  const sel = S.sel >= 0 ? S.polys[S.sel] : null;
+  if (sel && !e.shiftKey && !e.ctrlKey && !e.metaKey) {   // the one selected walrus: its points
+    const k = hitVertex(sel, x, y);
+    if (k >= 0 && e.altKey) {                        // delete a point
+      if (sel.pts.length > 3) { pushUndo(); sel.pts.splice(k, 1); changed(); }
+      return;
+    }
+    if (k >= 0) { pushUndo(); S.drag = { kind: "vertex", k }; return; }
+    const ed = hitEdge(sel, x, y);                   // dragged from its edge: a new point there
+    if (ed >= 0) { S.drag = { kind: "edge", ed, mx, my, x, y, moved: false }; return; }
+  }
+  if (e.ctrlKey || e.metaKey) {
+    const k = polyAt(S.polys, x, y);
+    if (k >= 0) { pick(x, y, false); return; }
+    const g = S.showGhosts ? polyAt(S.ghosts, x, y) : -1;
+    if (g >= 0) {                                    // take a hint (prediction) as a walrus
+      pushUndo(); S.polys.push(mkPoly(S.ghosts[g].pts.map(q => q.slice()))); clearSel(); S.sel = S.polys.length - 1; changed(); return;
+    }
+    clearSel(); draw(); return;
+  }
+  // a click picks a mask; held and moved: a new walrus along the outline (with Shift: an area to select)
+  S.drag = { kind: "press", mx, my, x, y, shift: e.shiftKey, moved: false };
+});
+window.addEventListener("mousemove", e => {
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  S.mouse = toImg(mx, my);
+  const dr = S.drag;
+  if (dr && dr.kind === "pan") {
+    if (Math.abs(mx - dr.mx) + Math.abs(my - dr.my) > 4) { dr.moved = true; cv.classList.add("pan"); }
+    S.view.x = dr.vx + mx - dr.mx; S.view.y = dr.vy + my - dr.my; S.fitted = false; draw(); return;
+  }
+  if (dr && dr.kind === "vertex" && S.polys[S.sel]) {
+    S.polys[S.sel].pts[dr.k] = clampPt(S.mouse);
+    S.polys[S.sel].box = bboxOf(S.polys[S.sel].pts); draw(); return;
+  }
+  if (dr && dr.kind === "edge") {
+    if (Math.abs(mx - dr.mx) + Math.abs(my - dr.my) > 3 && S.polys[S.sel]) {   // becomes a new point, dragged
+      pushUndo(); S.polys[S.sel].pts.splice(dr.ed + 1, 0, clampPt(S.mouse));
+      S.drag = { kind: "vertex", k: dr.ed + 1 }; changed();
+    }
+    return;
+  }
+  if (dr && dr.kind === "press") {
+    if (!dr.moved && Math.abs(mx - dr.mx) + Math.abs(my - dr.my) > 4) {
+      dr.moved = true;
+      if (dr.shift) S.lasso = [clampPt([dr.x, dr.y])];
+      else { clearSel(); S.drawing = [clampPt([dr.x, dr.y])]; }
+    }
+    if (dr.moved) { addTracePoint(dr.shift ? S.lasso : S.drawing, 2); draw(); }
+    return;
+  }
+});
+window.addEventListener("mouseup", e => {
+  const dr = S.drag; S.drag = null; cv.classList.remove("pan");
+  if (!dr) return;
+  if (dr.kind === "vertex") changed();
+  if (dr.kind === "edge") pick(dr.x, dr.y, false);             // only clicked: a click
+  if (dr.kind === "press") {
+    if (!dr.moved) pick(dr.x, dr.y, dr.shift);
+    else if (dr.shift) { const a = S.lasso; S.lasso = null; if (a && a.length >= 3) selectArea(a, true); draw(); }
+    else closeDrawing();                                          // let go: the new walrus is drawn
+  }
+});
+cv.addEventListener("wheel", e => {
+  if (!S.bmp) return;
+  e.preventDefault();
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const f = Math.exp(-e.deltaY * 0.0015), s = Math.max(0.01, Math.min(8, S.view.s * f));
+  S.view.x = mx - (mx - S.view.x) * (s / S.view.s); S.view.y = my - (my - S.view.y) * (s / S.view.s); S.view.s = s;
+  S.fitted = false; draw();
+}, { passive: false });
+
+// ---------------------------------------------------------------- keys
+document.addEventListener("keydown", e => {
+  const tg = (e.target.tagName || "").toLowerCase();
+  if (tg === "input" && e.target.type !== "range" && e.target.type !== "checkbox" || tg === "textarea" || tg === "select") return;
+  const k = e.key;
+  if ((e.ctrlKey || e.metaKey) && (k === "z" || k === "Z") && !e.shiftKey) {
+    if (!S.drag && S.undo.length) { S.redo.push(snapshot()); restore(S.undo.pop()); }
+    e.preventDefault(); return;
+  }
+  if ((e.ctrlKey || e.metaKey) && (k === "y" || k === "Y" || ((k === "z" || k === "Z") && e.shiftKey))) {
+    if (S.redo.length) { S.undo.push(snapshot()); restore(S.redo.pop()); }
+    e.preventDefault(); return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (k === "Escape") {                            // an outline being drawn first, then the selection
+    if (S.drawing.length || S.lasso) { S.drawing = []; S.lasso = null; S.drag = null; } else clearSel();
+    draw();
+  }
+  else if (k === "Delete" || k === "Backspace") { if (!S.drag) deleteSel(); e.preventDefault(); }
+  else if (k === "f" || k === "F") { fit(); draw(); }
+  else if (k === "m" || k === "M") { S.showMasks = !S.showMasks; draw(); }
+  else if (k === "g" || k === "G") { S.showGhosts = !S.showGhosts; draw(); }
+  else if (k === "d" || k === "D") setDone(!S.done);
+  else if (k === "ArrowRight" || k === "ArrowLeft" || k === "PageDown" || k === "PageUp") {
+    const pos = S.shown.indexOf(S.cur), d = (k === "ArrowRight" || k === "PageDown") ? 1 : -1;
+    const j = S.shown[pos < 0 ? 0 : pos + d]; if (j != null) openFrame(j);
+    e.preventDefault();
+  }
+});
+
+// ---------------------------------------------------------------- frame controls
+$("conf").oninput = e => {
+  S.conf = +e.target.value; $("confVal").textContent = S.conf.toFixed(2);
+  if (S.fromPre && !S.undo.length) { splitPre(); computeGhosts(); draw(); }
+};
+$("filter").onchange = applyFilter;
+$("done").onchange = e => setDone(e.target.checked);
+$("btnGhosts").onclick = () => { S.showGhosts = !S.showGhosts; draw(); };
+$("btnDel").onclick = () => deleteSel();
+$("op").oninput = e => setOp(+e.target.value);
+setOp(S.op);
+$("btnRemove").onclick = async () => {
+  if (!S.stem || !confirm("Remove " + S.stem + " from the labelling folder?\n\nThe photo and its labels go to the Recycle Bin.")) return;
+  const i = S.cur;
+  try { await api("/api/remove", { stem: S.stem }); } catch (e) { alert(e.message); return; }
+  S.stem = null; S.bmp = null; S.polys = []; S.ghosts = []; S.cur = -1;
+  await loadFrames(); draw(); updateStats();
+  if (S.shown.length) openFrame(S.shown[Math.min(S.shown.length - 1, Math.max(0, S.shown.findIndex(j => j >= i)))]);
+};
+
+// ---------------------------------------------------------------- panel width
+(() => {
+  const w = +localStorage.getItem("wlrsLabelSide"); if (w) document.body.style.setProperty("--side", w + "px");
+  const rz = $("resizer");
+  rz.onmousedown = e => {
+    e.preventDefault(); rz.classList.add("on");
+    const mv = ev => document.body.style.setProperty("--side", Math.min(Math.max(ev.clientX, 280), innerWidth * 0.6) + "px");
+    const up = ev => { rz.classList.remove("on"); removeEventListener("mousemove", mv); removeEventListener("mouseup", up);
+      localStorage.setItem("wlrsLabelSide", Math.round(Math.min(Math.max(ev.clientX, 280), innerWidth * 0.6))); resize(); };
+    addEventListener("mousemove", mv); addEventListener("mouseup", up);
+  };
+})();
+
+// ---------------------------------------------------------------- start
+async function refreshInfo() {
+  const I = S.info = await api("/api/info");
+  $("dirName").textContent = I.dir; $("dirName").title = I.dir;
+}
+// photos are cached by the browser: their address carries the folder (the same frame name in another folder)
+const dirQ = () => "&d=" + encodeURIComponent(S.info ? S.info.dir : "");
+// Folder…: another data folder (Windows folder dialog on the server); the frame open now is saved first
+async function chooseFolder() {
+  const b = $("btnDir"); if (b.disabled) return;
+  b.disabled = true; b.textContent = "Choosing…";
+  try {
+    await flushSave();
+    const r = await api("/api/choose_root", {});
+    if (r.cancelled) return;
+    S.token++; if (S.bmp && S.bmp.close) S.bmp.close();
+    S.stem = null; S.bmp = null; S.cur = -1; S.frames = []; S.polys = []; S.pre = []; S.ghosts = []; S.deleted = [];
+    S.undo = []; S.redo = []; S.drawing = []; S.lasso = null; S.drag = null; clearSel();
+    await refreshInfo(); await loadFrames(); draw(); updateStats();
+    if (S.shown.length) { message(""); openFrame(S.shown[0]); }
+  } catch (e) { alert(e.message); }
+  finally { b.disabled = false; b.textContent = "Folder…"; }
+}
+$("btnDir").onclick = chooseFolder;
+window.addEventListener("resize", resize);
+window.addEventListener("beforeunload", () => { if (S.saveTimer) save(); });
+(async () => {
+  resize();
+  try {
+    await refreshInfo();
+    await loadFrames();
+    if (S.shown.length) { message(""); openFrame(S.shown[0]); }
+  } catch (e) { message("Cannot reach the labelling server: " + esc(e.message)); }
+})();
+window.WLRSL = { state: S, openFrame };
+</script>
+</body>
+</html>

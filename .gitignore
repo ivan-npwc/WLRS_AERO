@@ -1,0 +1,33 @@
+# The program's own portable Python: installed on the first start by app\setup_python.ps1
+# (the "Install components" page), several hundred MB, different on every computer.
+/python/
+
+# The data folder remembered on this computer (viewer: Day list -> Choose data folder...)
+/app/settings.json
+
+# Python caches and half-written files
+__pycache__/
+*.py[cod]
+*.part
+*.tmp
+*.new
+
+# Model training is not part of this repository: only the ONNX model is needed to predict.
+/models/*.pt
+/models/previous/
+
+# Survey data never belongs in the repository (photos). Note: no rule for the data folder's
+# "Labeling" folder: Windows git ignores case and it would hide the program's labeling\ folder.
+*.jpg
+*.JPG
+*.jpeg
+*.JPEG
+*.tif
+*.tiff
+
+# Windows / editor clutter
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+.claude/

@@ -1,0 +1,1587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WLRS AERO viewer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #15181c; --panel: #1d2127; --line: #2c323a; --text: #e6e8eb; --muted: #8b939e;
+    --accent: #3fa7ff; --mask: 255, 196, 0; --trk: 0, 225, 255; --side: 340px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+  body { display: grid; grid-template-columns: min(var(--side), 60vw) 1fr; height: 100vh; overflow: hidden; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; position: relative; }
+  #resizer { position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: col-resize; z-index: 5; }
+  #resizer:hover, #resizer.on { background: rgba(63,167,255,.35); }
+  .block { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 14px; margin: 0 0 6px; letter-spacing: .3px; }
+  h1 small { color: #ffb86b; font-weight: 400; font-size: 11px; }
+  label { display: block; color: var(--muted); font-size: 11px; margin: 0 0 3px; text-transform: uppercase; letter-spacing: .4px; }
+  select, button, input[type=range] { width: 100%; }
+  select, button { background: #262b33; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font: inherit; }
+  button { cursor: pointer; white-space: nowrap; } button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
+  .row { display: flex; gap: 6px; align-items: center; } .row > * { flex: 1; min-width: 0; }
+  .row > .narrow { flex: none; width: 34px; padding: 5px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .checks { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+  .check { display: flex; gap: 5px; align-items: center; color: var(--text); text-transform: none; font-size: 12px; letter-spacing: 0; margin: 0; cursor: pointer; }
+  .check input { margin: 0; }
+  .conf { margin-top: 6px; color: var(--muted); font-size: 12px; }
+  .conf span { flex: none; white-space: nowrap; } .conf b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .conf span b { display: inline-block; min-width: 3.2em; }
+  #maskColor { flex: none; width: 28px; height: 22px; padding: 0 2px; border: 1px solid var(--line, #30363d);
+    border-radius: 4px; background: transparent; cursor: pointer; }
+  .stat { color: var(--muted); margin-top: 4px; font-size: 12px; } .stat b { color: var(--text); }
+  .small { font-size: 12px; } .muted { color: var(--muted); }
+  #trInfo { margin-top: 5px; color: var(--muted); font-size: 12px; min-height: 17px; }
+  #trInfo b { color: rgb(var(--trk)); }
+  #trBuild { margin-top: 6px; }
+  details.block > summary { cursor: pointer; color: var(--muted); font-size: 11px; text-transform: uppercase;
+    letter-spacing: .4px; list-style: none; user-select: none; }
+  details.block > summary::-webkit-details-marker { display: none; }
+  details.block > summary::before { content: "\25B8  "; }
+  details.block[open] > summary::before { content: "\25BE  "; }
+  details.block > summary:hover { color: var(--text); }
+  details .vb { margin-top: 7px; }
+  .acts { display: flex; gap: 6px; }
+  .acts button { width: auto; flex: none; padding: 3px 12px; font-size: 12px; }
+  .btns5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  .btns5 button { padding: 5px 2px; font-size: 12px; }
+  .bar { height: 5px; background: #262b33; border-radius: 3px; overflow: hidden; margin-top: 7px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  #pText { font-size: 12px; display: block; margin-top: 4px; }
+  #pDev { font-size: 11px; color: var(--muted); margin: -2px 0 6px; cursor: help; }
+  #pDev b { color: var(--fg, #e6edf3); font-weight: 600; }
+  #pText .cur { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  #pStop { margin-top: 5px; }
+  #list { flex: 1; overflow-y: auto; min-height: 0; }
+  .ghead { position: sticky; top: 0; z-index: 1; background: #252a31; color: var(--muted); font-size: 11px; text-transform: uppercase;
+    letter-spacing: .4px; padding: 3px 10px; border-bottom: 1px solid var(--line); }
+  .ghead b { color: var(--text); }
+  .item { display: flex; gap: 8px; align-items: center; padding: 3px 10px; cursor: pointer; border-bottom: 1px solid #22272e; }
+  .item:hover { background: #232830; }
+  .item.sel { background: #1f3550; }
+  .item.multi { box-shadow: inset 3px 0 0 var(--accent); background: #1b2a3c; }
+  .item.sel.multi { background: #1f3550; }
+  .item.trk .nm::after { content: " \25CF"; color: rgb(var(--trk)); }
+  .item img, .item .ph { width: 72px; height: 54px; object-fit: cover; border-radius: 3px; background: #2a2f37; flex: none; }
+  .item .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .cnt { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .item .cnt.has { color: rgb(var(--mask)); }
+  .setup { max-width: 560px; text-align: left; color: var(--text); }
+  .setup h2 { margin: 0 0 12px; font-size: 20px; }
+  .setup p { color: var(--muted); margin: 6px 0; }
+  .setup button { width: auto; padding: 9px 18px; margin-top: 14px; font-size: 14px; }
+  .setup pre { background: #0f1215; border: 1px solid var(--line); border-radius: 6px; padding: 10px; margin-top: 14px;
+    max-height: 300px; overflow: auto; font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; color: #c9d1d9; }
+  .setup pre:empty { display: none; }
+  main { position: relative; min-width: 0; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas.drag { cursor: grabbing; }
+  #hud { position: absolute; left: 12px; top: 10px; background: rgba(0,0,0,.55); padding: 6px 10px; border-radius: 6px;
+    pointer-events: none; font-variant-numeric: tabular-nums; }
+  #hud b { color: rgb(var(--mask)); font-size: 16px; }
+  #hud .t { color: rgb(var(--trk)); }
+  #help { position: absolute; right: 12px; bottom: 10px; color: var(--muted); background: rgba(0,0,0,.45); padding: 4px 8px; border-radius: 6px; pointer-events: none; font-size: 12px; }
+  #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: 40px; }
+  #msg b { color: var(--text); }
+  #sxMenu { position: absolute; z-index: 10; background: #1d2127; border: 1px solid #3a424d; border-radius: 8px;
+    padding: 8px 10px 9px; box-shadow: 0 8px 28px rgba(0,0,0,.55); width: 300px; font-size: 12px; }
+  #sxMenu .h { color: var(--muted); margin-bottom: 4px; } #sxMenu .h b { color: var(--text); }
+  #sxMenu .sec { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .4px; margin: 7px 0 3px; }
+  #sxMenu .opts { display: flex; flex-wrap: wrap; gap: 4px; }
+  #sxMenu button { width: auto; padding: 3px 8px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; }
+  #sxMenu button i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  #sxMenu button.on { border-color: #fff; background: #34465a; font-weight: 600; }
+  #sxMenu .foot { margin-top: 9px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #sxMenu .note { color: #ffb86b; margin-top: 6px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<aside>
+  <div id="resizer" title="Drag to resize the panel"></div>
+  <div class="block" id="topBox">
+    <h1 class="hidden">WLRS AERO · walrus viewer <small id="draft"></small></h1>
+    <button id="btnOpen" class="primary">Open survey folder…</button>
+    <button id="btnResume" class="hidden" style="margin-top:6px"></button>
+    <div id="rootName" class="stat hidden"></div>
+  </div>
+  <div class="block">
+    <div class="grid2">
+      <select id="selDay" disabled title="Day"><option>—</option></select>
+      <select id="selGroup" disabled title="Group: photo series from one point (empty while the day has no groups; they are found after Predict)"></select>
+    </div>
+    <div class="stat hidden">Frames <b id="stImgs">0</b> · walruses in day <b id="stTotal">—</b></div>
+  </div>
+  <details class="block" id="viewBox">
+    <summary>Display</summary>
+    <div class="vb">
+      <select id="selFilter" title="Which photos the list shows">
+        <option value="all">all frames</option>
+        <option value="with">with walruses</option>
+        <option value="none">not predicted</option>
+      </select>
+      <div class="checks">
+        <label class="check"><input type="checkbox" id="chkMasks" checked> masks (M)</label>
+        <label class="check" title="Each walrus in its own colour: the same walrus has the same colour on all photos of its group (tracks are built for the group when needed)"><input type="checkbox" id="chkTracks"> walrus tracks (T)</label>
+        <label class="check"><input type="checkbox" id="chkZoom" checked> keep zoom</label>
+      </div>
+      <div class="row hidden" id="trRow" style="margin-top:6px">
+        <select id="selTrack" disabled title="Walruses of the chosen group (of every group of the day when all photos are shown), the ones seen on most photos first. A walrus can also be clicked on the photo."><option value="">—</option></select>
+        <button id="trPrev" class="narrow" title="Previous photo with this walrus ( [ )" disabled>◀</button>
+        <button id="trNext" class="narrow" title="Next photo with this walrus ( ] )" disabled>▶</button>
+      </div>
+      <div class="row conf" title="Opacity of the masks (0% = faint outlines only)">
+        <span>Opacity <b id="opVal">30%</b></span>
+        <input type="range" id="opRange" min="0" max="1" step="0.05" value="0.3">
+        <input type="color" id="maskColor" value="#ffc400" title="Colour of the masks (walrus tracks: the walruses without a track)">
+      </div>
+      <div class="row conf" id="confBox">
+        <span>Confidence ≥ <b id="confVal">0.50</b></span>
+        <input type="range" id="confRange" min="0" max="0.95" step="0.05" value="0.5">
+      </div>
+      <div class="row conf" id="sizeBox" title="Hides masks bigger than this many times the large walruses of the photo (the 90th percentile of the areas of its walruses with confidence ≥ 0.5): patches of sea, surf, sand or tundra taken for walruses. Real walruses stay below about 2×. Right end: no size limit. The walrus tracks and groups always leave out masks over 2.5×.">
+        <span>Size ≤ <b id="sizeVal">2.5×</b></span>
+        <input type="range" id="sizeRange" min="1.5" max="6.5" step="0.5" value="2.5">
+      </div>
+    </div>
+  </details>
+  <div class="block hidden" id="predBox">
+    <div id="pDev" class="hidden"></div>
+    <div class="acts">
+      <button id="pPred" class="primary" disabled title="Predict the photos selected in the list (Ctrl+click, Shift+click, Ctrl+A = all, Esc = none), or else the photo on screen; then the day is split into groups again">Predict</button>
+      <button id="toLab" title="Copy the photos selected in the list (or else the photo on screen) with their prediction to the labelling folder; correct the outlines there with labeling\WLRS_LABEL.bat">To labelling</button>
+    </div>
+    <div id="pProg" class="hidden">
+      <div class="bar"><i id="pBar"></i></div>
+      <div id="pText"></div>
+      <button id="pStop">Stop</button>
+    </div>
+  </div>
+  <!-- Not in the interface for now (kept for later): walrus tracks, the old Predict buttons,
+       Find groups, To labelling. Their code and server endpoints still work. -->
+  <div id="later" class="hidden">
+  <div class="block" id="trackBox">
+    <label>Individual walrus · group <span id="trGroup">—</span></label>
+    <div id="trInfo"></div>
+    <button id="trBuild" class="hidden">Build tracks for this group</button>
+  </div>
+  <div class="block">
+    <div class="btns5">
+      <button id="pCur" title="Predict this frame (again)">Frame</button>
+      <button id="pSel" title="Predict the frames marked with Ctrl / Shift + click (again)" disabled>Selected</button>
+      <button id="pGroup" title="Predict the unfinished frames of this group, then build its tracks">Group</button>
+      <button id="pDay" title="Predict the unfinished frames of this day, then build the tracks">Day</button>
+      <button id="pAll" title="Predict the unfinished frames of all days, then build the tracks">All days</button>
+    </div>
+    <label style="margin-top:9px">Groups · photo series from one point</label>
+    <div class="grid2">
+      <button id="gDay" title="Split the photos of this day into groups: the series the drone took hanging over one point (GPS, matching images and predicted masks). Photos taken while flying or without walruses stay out of the groups. Then the walrus tracks of the groups are built. The photos are not moved; the groups are saved to Groups.json of the day.">Find groups: day</button>
+      <button id="gAll" title="Find the groups of all days (about 1 minute per 1000 photos)">All days</button>
+    </div>
+    <div id="toLabMsg" class="stat"></div>
+  </div>
+  </div>
+  <div id="list"></div>
+</aside>
+<main>
+  <canvas id="cv"></canvas>
+  <div id="hud" class="hidden"></div>
+  <div id="sxMenu" class="hidden"></div>
+  <div id="help">← → frames · wheel zoom · drag to pan · double-click / F fit · M masks · T walrus tracks</div>
+  <div id="msg"><div>
+    <b>Click “Open survey folder…”</b> and choose the root folder with the days,<br>
+    e.g. <code>D:\WLRS\CompositionSurveys</code>.<br><br>
+    Expected layout: <code>&lt;day&gt;/&lt;group&gt;/*.JPG</code>, predictions in
+    <code>&lt;day&gt;/Predict/&lt;group&gt;__&lt;frame&gt;.txt</code>, tracks in <code>&lt;day&gt;/Track/&lt;group&gt;.json</code>.<br>
+    Needs Chrome or Edge. Nothing is installed and nothing is sent to the internet.
+  </div></div>
+</main>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- constants
+const IMG_RE = /\.(jpe?g|png)$/i;
+const SKIP = new Set(["predict", "thumbs", "labels", "track", "crops", "check", "labeling"]);
+const isSkip = n => n.startsWith(".") || SKIP.has(n.toLowerCase()) || /^predict/i.test(n);
+const $ = id => document.getElementById(id);
+const fmtN = n => n.toLocaleString("en-US");
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+// ---------------------------------------------------------------- state
+const S = {
+  root: null, day: null, dayName: "", predDir: null,
+  items: [],         // {name, base, group, fh, stem, count|null, thumbDir}
+  shown: [],         // indexes into items after filter
+  cur: -1,           // index into items
+  bmp: new Map(),    // item index -> Promise<ImageBitmap>
+  polys: new Map(),  // item index -> Promise<{list:[{xy, conf, line}], hasConf, nLines}>
+  view: { s: 1, x: 0, y: 0 }, imgW: 0, imgH: 0, current: null, currentPolys: null,
+  conf: 0.5,
+  listToken: 0,      // bumped when the list changes: cancels background counting
+  selToken: 0,       // bumped on every select(): drops stale image loads
+  multi: new Set(),  // item indexes marked with Ctrl/Shift+click (for "Predict selected")
+  server: null,      // /api/info when opened through wlrs_server.py (WLRS_AERO.bat)
+  trk: new Map(),    // group -> Promise<track json | null>
+  frameTr: null,     // tracks state of the current frame: {T, ids, state}
+  track: null,       // selected walrus: {group, id, n, frames: Set(base)}
+  pin: null,         // clicked walrus without a track: {group, box}, followed by its place on the photos
+  pinPoly: null,     // its mask on the photo on screen
+  trkGen: 0,         // bumped when tracks are read again (the walrus list is rebuilt)
+  sx: null,          // sex-age status of the day (Track/SexAge.json): {list, byTrack, byFrame}
+  sxGen: 0,
+  zoomToTrack: false,
+};
+
+// ---------------------------------------------------------------- server mode: folders over HTTP
+// Same interface as the File System Access handles the viewer uses (entries, getDirectoryHandle,
+// getFileHandle, getFile), so the rest of the code does not care where the files come from.
+const joinP = (a, b) => a ? a + "/" + b : b;
+class HFile {
+  constructor(path, name) { this.kind = "file"; this.path = path; this.name = name; }
+  async getFile() {
+    const r = await fetch("/fs/file?p=" + encodeURIComponent(this.path));
+    if (!r.ok) throw new Error("HTTP " + r.status + ": " + this.path);
+    return new File([await r.blob()], this.name);
+  }
+}
+class HDir {
+  constructor(path, name) { this.kind = "directory"; this.path = path; this.name = name; this._l = null; }
+  refresh() { this._l = null; }
+  async list() {
+    if (!this._l) {
+      const r = await fetch("/fs/list?p=" + encodeURIComponent(this.path));
+      if (!r.ok) throw new DOMException("not found: " + this.path, "NotFoundError");
+      this._l = await r.json();
+    }
+    return this._l;
+  }
+  async *entries() {
+    for (const e of await this.list())
+      yield [e.n, e.d ? new HDir(joinP(this.path, e.n), e.n) : new HFile(joinP(this.path, e.n), e.n)];
+  }
+  async getDirectoryHandle(n) {
+    if (!(await this.list()).some(e => e.d && e.n === n)) throw new DOMException("not found: " + n, "NotFoundError");
+    return new HDir(joinP(this.path, n), n);
+  }
+  async getFileHandle(n) {
+    if (!(await this.list()).some(e => !e.d && e.n === n)) throw new DOMException("not found: " + n, "NotFoundError");
+    return new HFile(joinP(this.path, n), n);
+  }
+}
+
+// ---------------------------------------------------------------- IndexedDB: remember the root folder
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("wlrs-aero", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function kvSet(k, v) { const db = await idb(); return new Promise(r => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = r; }); }
+async function kvGet(k) { const db = await idb(); return new Promise(r => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(null); }); }
+
+// ---------------------------------------------------------------- folder helpers
+async function subdirs(dir) {
+  const out = [];
+  for await (const [n, h] of dir.entries()) if (h.kind === "directory") out.push([n, h]);
+  return out.sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
+}
+async function files(dir, re) {
+  const out = [];
+  for await (const [n, h] of dir.entries()) if (h.kind === "file" && (!re || re.test(n))) out.push([n, h]);
+  return out.sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
+}
+async function tryDir(dir, name) { try { return await dir.getDirectoryHandle(name); } catch { return null; } }
+async function tryFile(dir, name) { try { return await dir.getFileHandle(name); } catch { return null; } }
+function opt(sel, list, keep) {
+  sel.innerHTML = "";
+  for (const [v, t] of list) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); }
+  sel.disabled = list.length === 0;
+  if (keep && list.some(([v]) => v === keep)) sel.value = keep;
+}
+function stemFor(group, fileName) {           // same naming as predict_aero.py / old R pipeline
+  const base = fileName.replace(/\.[^.]+$/, "");
+  if (!group) return base;
+  return base.startsWith(group + "__") ? base : group + "__" + base;
+}
+const relPath = it => (it.folder ? it.folder + "/" : "") + it.name;   // the photo, relative to the day
+
+// <day>/Groups.json (group_aero.py, "Find groups"): groups = photo series from one hover point.
+// it.group becomes the found group ("" = in no group); it.folder stays the folder of the photo.
+function applyGroups(items, G) {
+  const pos = new Map(G.frames.map((f, k) => [f, k]));
+  S.grouped = true;
+  S.groupInfo = new Map(G.groups.map(g => [g.name, g]));
+  for (const it of items) {
+    const k = pos.get(relPath(it));
+    it.gk = k == null ? 1e9 : k;
+    it.group = k == null ? "" : G.group[k];
+    const g = S.groupInfo.get(it.group), f = k == null || !G.focal ? null : G.focal[k];
+    it.overview = !!(g && g.focal && f && Math.abs(f - g.focal) > 0.5);     // overview photo (other zoom)
+  }
+  items.sort((a, b) => a.gk - b.gk);                 // time order; photos added later at the end
+}
+// the Group list: the found groups of the day; empty (disabled) while the day has none
+function fillGroups(keep) {
+  const sel = $("selGroup"); sel.innerHTML = "";
+  S.groupSel = "*";
+  if (!S.grouped) { sel.disabled = true; return; }
+  const opts = [["*", "all photos (" + fmtN(S.items.length) + ")"]];
+  for (const g of S.groupInfo.values()) {
+    const n = S.groupCount.get(g.name); if (!n) continue;
+    opts.push([g.name, g.name + " · " + fmtN(n) + " photos" + (g.walruses != null ? " · ~" + fmtN(g.walruses) + " walruses" : "")]);
+  }
+  if (S.groupCount.get("")) opts.push(["", "not in a group (" + fmtN(S.groupCount.get("")) + ")"]);
+  for (const [v, t] of opts) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); }
+  sel.disabled = false;
+  if (keep != null && opts.some(([v]) => v === keep)) sel.value = keep;
+  S.groupSel = sel.value;
+}
+function groupHead(it, run) {
+  if (!S.grouped)
+    return (it.group ? "<b>" + esc(it.group) + "</b>" : "<b>day folder</b>") + " · " + fmtN(S.groupCount.get(it.group));
+  if (!it.group) return "<b>not in a group</b> · " + fmtN(S.runCount[run]);
+  return "<b>" + esc(it.group) + "</b> · " + fmtN(S.groupCount.get(it.group));   // details: tooltip
+}
+function groupTip(it) {
+  const g = S.grouped && S.groupInfo.get(it.group);
+  if (!g) return "";
+  return "Group " + g.name + ": " + g.n + " photos, " + (g.start || "").slice(11) + "–" + (g.end || "").slice(11) +
+    (g.focal ? "\nseries " + g.series + " photos at " + g.focal + " mm" + (g.overview ? ", overview " + g.overview + " photos (other zoom)" : "") : "") +
+    (g.walruses != null ? "\nconfident walruses per series photo: median " + g.walruses + ", max " + g.walruses_max : "") +
+    (g.lat != null ? "\nGPS " + g.lat.toFixed(5) + ", " + g.lon.toFixed(5) + (g.alt ? " · height " + g.alt + " m" : "") : "");
+}
+
+// ---------------------------------------------------------------- open root / day
+async function openRoot(handle) {
+  S.root = handle;
+  $("rootName").innerHTML = "Folder: <b>" + esc(handle.name) + "</b>";
+  $("btnResume").classList.add("hidden");
+  if (!S.server) try { await kvSet("root", handle); } catch (e) { /* OPFS handles etc. */ }
+  const days = [];                                // only days with photos (video-only days are skipped)
+  for (const d of (await subdirs(handle)).filter(([n]) => !isSkip(n))) if (await hasPhotos(d[1])) days.push(d);
+  const last = await kvGet("lastDay");
+  fillDays(days.map(([n]) => n), last, "(no day folders here)");
+  $("selDay").title = "Day · data folder: " + (S.server ? S.server.root : handle.name);
+  if (!days.length) {                               // nothing to show: empty the list too
+    S.dayName = ""; S.day = null; S.predDir = null; S.grouped = false; setItems([]);
+    message("There are no day folders with photos in this folder. Choose another one: first item of the Day list.");
+    return;
+  }
+  await openDay($("selDay").value);
+}
+// the Day list: first "Choose data folder…", then the days of the folder
+const CHOOSE = "\u0001choose";
+function fillDays(names, keep, empty) {
+  const sel = $("selDay"), list = [[CHOOSE, "Choose data folder…"]];
+  if (!names.length) list.push(["", empty]);
+  opt(sel, list.concat(names.map(n => [n, n])), keep);
+  if (sel.value === CHOOSE) sel.value = names.length ? names[0] : "";
+}
+async function chooseRoot() {
+  if (!S.server) return $("btnOpen").onclick();           // opened as a file: the browser's folder dialog
+  const sel = $("selDay"); sel.disabled = true;
+  let j;
+  try {
+    const r = await fetch("/api/choose_root", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(j.error || ("Error " + r.status)); return; }
+  } catch (e) { alert(e.message); return; }
+  finally { sel.disabled = false; }
+  if (!j.ok) return;                                       // cancelled
+  S.server.root = j.root; S.server.rootName = j.rootName;
+  S.trTried.clear();
+  await openRoot(new HDir("", j.rootName));
+}
+
+async function hasPhotos(day) {
+  if ((await files(day, IMG_RE)).length) return true;
+  for (const [g, gh] of await subdirs(day)) if (!isSkip(g) && (await files(gh, IMG_RE)).length) return true;
+  return false;
+}
+
+// every photo of the day, group after group (one list; the group is shown as a header)
+async function openDay(name) {
+  S.dayName = name; S.day = await S.root.getDirectoryHandle(name);
+  kvSet("lastDay", name);
+  S.trk.clear(); S.trkGen++; S.track = null; S.pin = S.pinPoly = null;
+  const dirs = await subdirs(S.day);
+  S.predDir = await tryDir(S.day, "Predict");
+  const thumbsRoot = await tryDir(S.day, "thumbs");
+  const items = [];
+  const add = (g, list, thumbDir) => { for (const [name, fh] of list)
+    items.push({ name, base: name.replace(/\.[^.]+$/, ""), group: g, folder: g, fh, stem: stemFor(g, name), count: null, thumbDir }); };
+  for (const [g, gh] of dirs.filter(([n]) => !isSkip(n))) {
+    // thumbs/<group>/ first; some days keep thumbnails directly in thumbs/
+    const thumbDir = thumbsRoot ? (await tryDir(thumbsRoot, g)) || thumbsRoot : null;
+    add(g, await files(gh, IMG_RE), thumbDir);
+  }
+  add("", await files(S.day, IMG_RE), thumbsRoot);
+  S.grouped = false; S.groupInfo = new Map();
+  const gf = await tryFile(S.day, "Groups.json");
+  if (gf) try { applyGroups(items, JSON.parse(await (await gf.getFile()).text())); }
+          catch (e) { console.warn("Groups.json", e); }
+  setItems(items);
+  if (!items.length) message("There are no photos in this day.");
+  loadSexAge().catch(e => console.warn("SexAge.json", e));
+}
+
+function resetCaches() {
+  S.listToken++; S.selToken++;
+  for (const p of S.bmp.values()) p.then(b => b && b.close && b.close()).catch(() => {});
+  S.bmp.clear(); S.polys.clear(); S.current = null; S.currentPolys = null; S.frameTr = null;
+}
+
+function setItems(items) {
+  resetCaches();
+  S.items = items; S.cur = -1; S.multi.clear(); anchor = -1;
+  S.groupCount = new Map();
+  for (const it of items) S.groupCount.set(it.group, (S.groupCount.get(it.group) || 0) + 1);
+  S.runCount = [];                                   // runs of neighbouring photos of one group (list headers)
+  items.forEach((it, i) => { if (!i || it.group !== items[i - 1].group) S.runCount.push(0);
+    it.run = S.runCount.length - 1; S.runCount[it.run]++; });
+  $("stImgs").textContent = fmtN(items.length);
+  $("stTotal").textContent = S.predDir ? "…" : "—";
+  if ($("selFilter").value === "track") $("selFilter").value = "all";
+  fillGroups(S.groupKeep); S.groupKeep = null;
+  applyFilter(); markMulti();
+  if (items.length) { hideMessage(); select(S.shown.length ? S.shown[0] : 0, true); } else { updateTrackBox(); draw(); }
+  countAll(S.listToken);
+}
+
+// ---------------------------------------------------------------- list
+// Icons load when their row comes near the visible part of the list. They are the files
+// thumbs/<photo path in the day> (300 px JPEG, as the old app made them). Through the server
+// (WLRS_AERO.bat) a missing icon is made from the photo and saved there for the next time;
+// opened as a file, a missing icon is made here from the photo (not saved, slower).
+const io = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    const el = e.target; io.unobserve(el);
+    const it = S.items[+el.dataset.i]; if (it) showThumb(el, it, S.items).catch(() => {});
+  }
+}, { root: $("list"), rootMargin: "300px" });
+async function showThumb(el, it, tok) {
+  let url;
+  if (S.server) url = "/fs/thumb?p=" + encodeURIComponent(it.fh.path);
+  else {
+    const th = it.thumbDir && await tryFile(it.thumbDir, it.name);
+    const blob = th ? await th.getFile() : await makeThumb(it, tok);
+    if (!blob) return;
+    url = URL.createObjectURL(blob);
+  }
+  const img = document.createElement("img"); img.src = url; img.alt = "";
+  if (!S.server) img.onload = () => URL.revokeObjectURL(url);
+  const ph = el.querySelector(".ph"); if (ph) ph.replaceWith(img);
+}
+// icon from the photo in the browser: 2 at a time, dropped when another day was opened meanwhile
+let thumbBusy = 0; const thumbWait = [];
+async function makeThumb(it, tok) {
+  while (thumbBusy >= 2) await new Promise(r => thumbWait.push(r));
+  thumbBusy++;
+  try {
+    if (tok !== S.items) return null;             // another day is open now
+    const bmp = await createImageBitmap(await it.fh.getFile(), { resizeWidth: 300, resizeQuality: "medium" });
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    c.getContext("2d").drawImage(bmp, 0, 0); bmp.close();
+    return await c.convertToBlob({ type: "image/jpeg", quality: 0.8 });
+  } catch { return null; }
+  finally { thumbBusy--; const r = thumbWait.shift(); if (r) r(); }
+}
+
+const inTrack = it => !!(S.track && it.group === S.track.group && S.track.frames.has(it.base));
+function applyFilter() {
+  const f = $("selFilter").value;
+  S.shown = S.items.map((_, i) => i).filter(i => {
+    const it = S.items[i], c = it.count;
+    if (S.grouped && S.groupSel !== "*" && it.group !== S.groupSel) return false;
+    if (f === "with") return c > 0;
+    if (f === "none") return c === -1;
+    if (f === "track") return inTrack(it);
+    return true;
+  });
+  const list = $("list"); list.innerHTML = ""; io.disconnect();
+  const frag = document.createDocumentFragment();
+  let lastRun = null;
+  for (const i of S.shown) {
+    const it = S.items[i];
+    if (it.run !== lastRun) {
+      lastRun = it.run;
+      const h = document.createElement("div"); h.className = "ghead";
+      h.innerHTML = groupHead(it, it.run);
+      h.title = groupTip(it);
+      frag.appendChild(h);
+    }
+    const el = document.createElement("div");
+    el.className = "item" + (i === S.cur ? " sel" : "") + (S.multi.has(i) ? " multi" : "") + (inTrack(it) ? " trk" : "");
+    el.dataset.i = i;
+    el.innerHTML = '<div class="ph"></div><div class="nm"></div><div class="cnt"></div>';
+    el.querySelector(".nm").textContent = it.name;
+    setCountEl(el, it.count);
+    el.onclick = e => clickItem(i, e);
+    frag.appendChild(el); io.observe(el);
+  }
+  list.appendChild(frag);
+}
+function setCountEl(el, c) {
+  const x = el.querySelector(".cnt");
+  x.textContent = c == null ? "" : c < 0 ? "—" : String(c);
+  x.className = "cnt" + (c > 0 ? " has" : "");
+}
+function listEl(i) { return $("list").querySelector('.item[data-i="' + i + '"]'); }
+function markTrackItems() {
+  for (const el of $("list").querySelectorAll(".item")) el.classList.toggle("trk", inTrack(S.items[+el.dataset.i]));
+}
+
+// Ctrl+click toggles a mark, Shift+click marks a range (in the visible order), plain click just opens
+let anchor = -1;
+function clickItem(i, e) {
+  if (e.ctrlKey || e.metaKey) {
+    if (S.multi.size === 0 && S.cur >= 0 && S.cur !== i) S.multi.add(S.cur);
+    S.multi.has(i) ? S.multi.delete(i) : S.multi.add(i);
+    anchor = i;
+  } else if (e.shiftKey) {
+    const a = S.shown.indexOf(anchor >= 0 ? anchor : S.cur), b = S.shown.indexOf(i);
+    if (a >= 0 && b >= 0) for (let k = Math.min(a, b); k <= Math.max(a, b); k++) S.multi.add(S.shown[k]);
+  } else {
+    anchor = i;
+  }
+  markMulti();
+  select(i);
+}
+function markMulti() {
+  for (const el of $("list").querySelectorAll(".item")) el.classList.toggle("multi", S.multi.has(+el.dataset.i));
+  const b = $("pSel"); b.disabled = S.multi.size === 0 || P.busy;
+  b.textContent = S.multi.size ? "Selected (" + S.multi.size + ")" : "Selected";
+  if (!S.toLabBusy) $("toLab").textContent = S.multi.size ? "To labelling (" + fmtN(S.multi.size) + ")" : "To labelling";
+  updatePredBtn();
+}
+// Predict acts on the photos selected in the list, or else on the photo on screen
+function predTargets() {
+  return (S.multi.size ? [...S.multi] : S.cur >= 0 ? [S.cur] : []).filter(i => S.items[i]).sort((a, b) => a - b);
+}
+function updatePredBtn() {
+  const n = predTargets().length, b = $("pPred");
+  b.disabled = !n || P.busy;
+  b.textContent = S.multi.size ? "Predict (" + fmtN(n) + ")" : "Predict";
+}
+
+// count walruses for every frame in the background (lines in the predict .txt above the slider)
+async function countAll(token) {
+  if (!S.predDir) { S.items.forEach(it => it.count = -1); refreshCounts(); $("stTotal").textContent = "—"; return; }
+  const predFiles = new Map(await files(S.predDir, /\.txt$/i));
+  let total = 0, i = 0;
+  const work = async () => {
+    while (i < S.items.length) {
+      const k = i++; const it = S.items[k];
+      const fh = predFiles.get(it.stem + ".txt");
+      if (!fh) { it.count = -1; }
+      else {
+        const txt = await (await fh.getFile()).text();
+        if (token !== S.listToken) return;
+        it.count = countLines(txt, S.conf);
+        total += it.count;
+      }
+      const el = listEl(k); if (el) setCountEl(el, it.count);
+    }
+  };
+  await Promise.all([work(), work(), work(), work()]);
+  if (token !== S.listToken) return;
+  $("stTotal").textContent = fmtN(total);
+  if ($("selFilter").value === "with" || $("selFilter").value === "none") applyFilter();
+}
+function countLines(txt, conf) {
+  const smax = S.disp.size;
+  if (smax) {                                // size limit: the areas of all masks are needed
+    const st = lineStats(txt), ref = sizeRef(st.area, st.conf);
+    let n = 0;
+    for (let i = 0; i < st.conf.length; i++)
+      if (!(conf > 0 && st.conf[i] < conf) && !(ref && st.area[i] > smax * ref)) n++;
+    return n;
+  }
+  let n = 0;
+  for (const line of txt.split("\n")) {
+    if (!line.trim()) continue;
+    if (conf > 0) {
+      const v = line.trim().split(/\s+/);
+      if ((v.length - 1) % 2 === 1 && parseFloat(v[v.length - 1]) < conf) continue;
+    }
+    n++;
+  }
+  return n;
+}
+// Size limit (= track_aero.SIZE_MAX): a mask bigger than S.disp.size times the large walruses of its
+// photo is no walrus (sea, surf, sand, tundra). Large walruses: the 90th percentile of the areas of
+// the walruses with confidence >= 0.5 on the photo; with fewer than 10 of them there is no limit.
+const SIZE_REF_CONF = 0.5, SIZE_REF_MIN = 10, SIZE_TRACKS = 2.5;
+function areaOf(v, o, n) {                   // polygon v[o .. o+n): x y x y ... (numbers or strings)
+  const x0 = +v[o], y0 = +v[o + 1]; let s = 0, px = x0, py = y0;
+  for (let k = o + 2; k < o + n; k += 2) { const x = +v[k], y = +v[k + 1]; s += px * y - x * py; px = x; py = y; }
+  return Math.abs(s + px * y0 - x0 * py) / 2;
+}
+function sizeRef(area, conf) {               // = track_aero.size_ref (numpy's 90th percentile); 0: none
+  const a = [];
+  for (let i = 0; i < area.length; i++) if (conf[i] == null || conf[i] >= SIZE_REF_CONF) a.push(area[i]);
+  if (a.length < SIZE_REF_MIN) return 0;
+  a.sort((x, y) => x - y);
+  const pos = 0.9 * (a.length - 1), lo = Math.floor(pos);
+  return lo + 1 < a.length ? a[lo] + (a[lo + 1] - a[lo]) * (pos - lo) : a[lo];
+}
+function lineStats(txt) {                    // confidence and area of every walrus line, points not kept
+  const conf = [], area = [];
+  for (const line of txt.split("\n")) {
+    const t = line.trim(); if (!t) continue;
+    const v = t.split(/\s+/); if (v.length < 7) continue;
+    let n = v.length - 1, c = 1;
+    if (n % 2) { c = +v[n]; n--; }
+    conf.push(c); area.push(areaOf(v, 1, n));
+  }
+  return { conf, area };
+}
+function refreshCounts() {
+  for (const i of S.shown) { const el = listEl(i); if (el) setCountEl(el, S.items[i].count); }
+}
+
+// ---------------------------------------------------------------- loading images, polygons, tracks
+function loadBitmap(i) {
+  if (!S.bmp.has(i)) {
+    const p = S.items[i].fh.getFile().then(f => createImageBitmap(f));
+    p.catch(() => {});
+    S.bmp.set(i, p);
+  }
+  return S.bmp.get(i);
+}
+function loadPolys(i) {
+  if (!S.polys.has(i)) {
+    const it = S.items[i];
+    const p = (async () => {
+      if (!S.predDir) return null;
+      const fh = await tryFile(S.predDir, it.stem + ".txt");
+      if (!fh) return null;
+      return parsePolys(await (await fh.getFile()).text());
+    })();
+    p.catch(() => {});
+    S.polys.set(i, p);
+  }
+  return S.polys.get(i);
+}
+// line numbering must match track_aero.load_txt: blank lines are not counted
+function parsePolys(txt) {
+  const out = []; let hasConf = false, n = 0;
+  for (const line of txt.split("\n")) {
+    const t = line.trim(); if (!t) continue;
+    const idx = n++;
+    const v = t.split(/\s+/); if (v.length < 7) continue;
+    let nums = v.slice(1).map(Number), conf = null;
+    if (nums.length % 2 === 1) { conf = nums.pop(); hasConf = true; }
+    out.push({ xy: nums, conf, line: idx, area: areaOf(nums, 0, nums.length) });
+  }
+  // size of each mask against the large walruses of the photo (Size slider)
+  const ref = sizeRef(out.map(p => p.area), out.map(p => p.conf));
+  for (const p of out) p.rel = ref ? p.area / ref : 0;
+  return { list: out, hasConf, nLines: n };
+}
+// Track/<group>.json (built by track_aero.py; the server rebuilds it after predictions)
+function loadTracks(g, fresh) {
+  if (fresh) S.trkGen++;
+  if (fresh || !S.trk.has(g)) {
+    const p = (async () => {
+      if (fresh && S.day.refresh) S.day.refresh();
+      const td = await tryDir(S.day, "Track"); if (!td) return null;
+      const fh = await tryFile(td, (g || "_") + ".json"); if (!fh) return null;
+      const T = JSON.parse(await (await fh.getFile()).text());
+      T.kOf = new Map(T.frames.map((b, k) => [b, k]));
+      T.byId = new Map(T.tracks.map(t => [t[0], t]));
+      T.nPred = T.ndet.filter(n => n >= 0).length;
+      T.nMulti = T.tracks.filter(t => t[1] > 1).length;
+      return T;
+    })();
+    p.catch(() => {});
+    S.trk.set(g, p);
+  }
+  return S.trk.get(g).catch(() => null);
+}
+function frameTracks(it, T, polys) {
+  if (!polys) return { T, ids: null, state: "nopred" };
+  if (!S.grouped) return { T: null, ids: null, state: "nogroups" };   // tracks only within found groups
+  if (!it.group) return { T: null, ids: null, state: "nogroup" };
+  if (it.overview) return { T, ids: null, state: "overview" };
+  if (!T) return { T, ids: null, state: "none" };
+  // tracks built before the size limit hold patches of sea or sand as walruses: built again
+  if (!T.params || T.params.size_max !== SIZE_TRACKS) return { T, ids: null, state: "stale" };
+  const k = T.kOf.get(it.base);
+  if (k == null || T.ndet[k] !== polys.nLines || !T.ids[k]) return { T, ids: null, state: "stale" };
+  return { T, ids: T.ids[k], k, state: "ok" };
+}
+// keep only current ±1 decoded (8000x6000 frames are ~190 MB each), prefetch ±2 polygons
+function trimCaches(i) {
+  for (const [k, p] of S.bmp) if (Math.abs(k - i) > 1) { p.then(b => b.close()).catch(() => {}); S.bmp.delete(k); }
+  for (const k of S.polys.keys()) if (Math.abs(k - i) > 3) S.polys.delete(k);
+}
+
+async function select(i, first) {
+  if (i < 0 || i >= S.items.length) return;
+  const prevSel = listEl(S.cur); if (prevSel) prevSel.classList.remove("sel");
+  S.cur = i;
+  if (!S.multi.size) updatePredBtn();
+  const it = S.items[i];
+  const el = listEl(i); if (el) { el.classList.add("sel"); el.scrollIntoView({ block: "nearest" }); }
+  trimCaches(i);
+  const tok = ++S.selToken;
+  const [bmp, polys, T] = await Promise.all([loadBitmap(i), loadPolys(i), loadTracks(it.group)]);
+  if (tok !== S.selToken || S.cur !== i) return;
+  const sameSize = S.imgW === bmp.width && S.imgH === bmp.height;
+  S.current = bmp; S.imgW = bmp.width; S.imgH = bmp.height;
+  if (S.track && S.track.group !== it.group) setTrackState(null);    // tracks belong to one group
+  if (S.pin && S.pin.group !== it.group) S.pin = null;               // so does a followed place
+  S.frameTr = frameTracks(it, T, polys);
+  S.currentPolys = polys ? buildPaths(polys, bmp.width, bmp.height, S.frameTr.ids) : null;
+  followOnFrame(it, T);
+  applySexAge(); closeSx();
+  // a clicked walrus keeps the zoom on itself from photo to photo
+  if (first || (!$("chkZoom").checked && !S.track && !S.pin) || !sameSize) fit();
+  const tp = trackPolyOnFrame(); if (tp) centerOn(tp, S.zoomToTrack);
+  S.zoomToTrack = false;
+  updateTrackBox(T);
+  draw();
+  ensureTracks();
+  // prefetch neighbours in the visible (filtered) order
+  const pos = S.shown.indexOf(i);
+  for (const d of [1, -1]) { const j = S.shown[pos + d]; if (j != null) { loadBitmap(j); loadPolys(j); } }
+  const j2 = S.shown[pos + 2]; if (j2 != null) loadPolys(j2);
+}
+function buildPaths(polys, W, H, ids) {
+  return polys.list.map(p => {
+    const path = new Path2D(); const a = p.xy;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let k = 0; k < a.length; k += 2) {
+      const x = a[k] * W, y = a[k + 1] * H;
+      k ? path.lineTo(x, y) : path.moveTo(x, y);
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    path.closePath();
+    return { path, conf: p.conf, rel: p.rel, tid: ids ? ids[p.line] || 0 : 0, box: [x0, y0, x1, y1] };
+  });
+}
+
+// ---------------------------------------------------------------- tracks (individual walruses)
+// The walrus list (walrus tracks on): the walruses of the chosen group, or of every group of the
+// day while all photos are shown, the ones seen on most photos first. A group has up to ~44,000
+// tracks (most on 1-2 photos), so the list holds the first TRACK_LIST_MAX; any other walrus can
+// be clicked on the photo (it is then added on top of the list).
+const frLabel = n => n + " frame" + (n === 1 ? "" : "s");
+const TRACK_LIST_MAX = 1000, TV = "\u0001";
+let trListKey = "", trListTok = 0;
+function trackScope() {
+  if (!S.grouped) return [];
+  if (S.groupSel !== "*") return S.groupSel ? [S.groupSel] : [];
+  return [...S.groupInfo.keys()].filter(g => S.groupCount.get(g));
+}
+async function fillTrackList() {
+  $("trRow").classList.toggle("hidden", !S.disp.tracks);
+  if (!S.disp.tracks) return;
+  const groups = trackScope(), key = S.dayName + "|" + groups.join(",") + "|" + S.trkGen + "|" + S.sxGen;
+  if (key === trListKey) return syncTrackSel();
+  trListKey = key;
+  const tok = ++trListTok, sel = $("selTrack");
+  const add = (v, t, off) => { const o = document.createElement("option"); o.value = v; o.textContent = t; o.disabled = !!off; sel.appendChild(o); return o; };
+  sel.innerHTML = ""; add("", groups.length ? "reading the walrus tracks…" : "— no groups: tracks are made within groups —");
+  sel.disabled = true;
+  const Ts = await Promise.all(groups.map(g => loadTracks(g)));
+  if (tok !== trListTok) return;
+  const all = [];
+  groups.forEach((g, k) => { if (Ts[k]) for (const t of Ts[k].tracks) all.push([g, t[0], t[1]]); });
+  all.sort((a, b) => b[2] - a[2] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]));
+  const many = groups.length > 1, none = groups.filter((g, k) => !Ts[k]).length;
+  sel.innerHTML = "";
+  add("", !groups.length ? "— no groups: tracks are made within groups —"
+    : all.length ? "— walrus (" + fmtN(all.length) + (many ? " in " + (groups.length - none) + " groups" : "") + "), most photos first —"
+    : "— no walrus tracks " + (many ? "in this day" : "in " + groups[0]) + " yet —");
+  const sxOf = (g, id) => { const w = S.sx.byTrack.get(g + "#" + id); return w ? " · " + SX[w.cls][0] : ""; };
+  for (const [g, id, n] of all.slice(0, TRACK_LIST_MAX)) add(g + TV + id, (many ? g + "  " : "") + "#" + id + " · " + frLabel(n) + sxOf(g, id));
+  if (all.length > TRACK_LIST_MAX) add("", "… " + fmtN(all.length - TRACK_LIST_MAX) + " more on fewer photos: click them on the photo", true);
+  if (none && all.length) add("", fmtN(none) + " group" + (none > 1 ? "s" : "") + " without tracks yet", true);
+  sel.disabled = !all.length;
+  syncTrackSel();
+}
+// the list shows the followed walrus (one outside the list is put on top of it)
+function syncTrackSel() {
+  const sel = $("selTrack"), old = sel.querySelector("option.extra"); if (old) old.remove();
+  const v = S.track ? S.track.group + TV + S.track.id : "";
+  if (v && !sel.disabled && ![...sel.options].some(o => o.value === v)) {
+    const o = document.createElement("option"); o.className = "extra"; o.value = v;
+    o.textContent = (trackScope().length > 1 ? S.track.group + "  " : "") + "#" + S.track.id + " · " + frLabel(S.track.n);
+    sel.insertBefore(o, sel.options[1] || null);
+  }
+  sel.value = v;
+  $("trPrev").disabled = $("trNext").disabled = !S.track;
+}
+function updateTrackBox(T) {
+  const it = S.items[S.cur], info = $("trInfo"), build = $("trBuild");
+  const g = it ? it.group : null;
+  $("trGroup").textContent = it && S.grouped ? (g || "none") : "—";
+  if (T === undefined) T = S.frameTr ? S.frameTr.T : null;
+  fillTrackList();
+  const st = S.frameTr ? S.frameTr.state : "nopred";
+  const h = [];
+  const canBuild = !!it && (st === "none" || st === "stale");
+  if (it && S.track) {
+    const fr = [...S.track.frames];
+    h.push("Walrus <b>#" + S.track.id + "</b> is on <b>" + S.track.n + "</b> of " + (T ? T.nPred : "?") + " frames" +
+      (fr.length > 1 ? " (" + esc(fr[0]) + " → " + esc(fr[fr.length - 1]) + ")" : "") +
+      (S.track.frames.has(it.base) ? "." : ". Not on this frame."));
+  }
+  if (!it) { }
+  else if (st === "nopred") h.push("This frame is not predicted yet.");
+  else if (st === "nogroups") h.push("Walruses are tracked only within a group (photo series from one point). " +
+    (S.server ? "This day has no groups yet: press <b>Find groups: day</b>." : "This day has no groups yet: they are found by WLRS_AERO.bat (Find groups)."));
+  else if (st === "nogroup") h.push("This photo is in no group (taken while flying or landing, or no walruses): walruses are tracked within groups.");
+  else if (st === "overview") h.push("Overview photo (another zoom): walruses are tracked on the series photos of the group.");
+  else if (st === "none") h.push("No tracks for this group yet.");
+  else if (st === "stale") h.push("Tracks of this group are out of date (predictions changed).");
+  else if (!S.track) h.push(fmtN(T.tracks.length) + " walruses tracked in this group, " + fmtN(T.nMulti) +
+    " on 2+ frames. Pick one here or click it on the image.");
+  info.innerHTML = h.join(" ");
+  build.classList.toggle("hidden", !(canBuild && S.server));
+  build.disabled = !!P.busy;
+  if (canBuild && !S.server) info.innerHTML += " Tracks are built by WLRS_AERO.bat (Predict buttons).";
+}
+function setTrackState(t) {
+  S.track = t;
+  syncTrackSel();
+  markTrackItems();
+  if ($("selFilter").value === "track") applyFilter();
+}
+function trackOf(T, g, id) {
+  const frames = new Set();
+  T.ids.forEach((a, k) => { if (a && a.includes(id)) frames.add(T.frames[k]); });
+  const t = T.byId.get(id);
+  return { group: g, id, n: t ? t[1] : frames.size, frames };
+}
+// select walrus `id` of group `g`; jump to a frame where it is if the current one has none
+async function pickTrack(g, id, how) {
+  S.pin = S.pinPoly = null;
+  if (!id) { setTrackState(null); updateTrackBox(); draw(); return; }
+  const T = await loadTracks(g);
+  if (!T) return;
+  setTrackState(trackOf(T, g, id));
+  const it = S.items[S.cur];
+  if (it && it.group === g && S.track.frames.has(it.base)) {
+    if (how !== "click") { const tp = trackPolyOnFrame(); if (tp) centerOn(tp, true); }
+    updateTrackBox(T); draw();
+    return;
+  }
+  stepTrack(1, true);
+}
+// the mask of the followed walrus on the photo on screen (a track, or a clicked walrus without one)
+function trackPolyOnFrame() {
+  if (!S.currentPolys) return null;
+  if (S.track) return S.currentPolys.find(p => p.tid === S.track.id) || null;
+  return S.pin ? S.pinPoly : null;
+}
+// A clicked walrus without a track (no tracks for the group, or a day without groups) is followed by
+// its place: on the next photo, the mask overlapping most its last box (the drone hovers over one
+// point, so a walrus moves little from one photo to the next); none overlapping: the view stays.
+const boxIoU = (a, b) => {
+  const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  if (w <= 0 || h <= 0) return 0;
+  const i = w * h; return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i);
+};
+function followOnFrame(it, T) {
+  S.pinPoly = null;
+  if (!S.pin || !S.currentPolys) return;
+  let best = null, bv = 0.2;
+  for (const p of S.currentPolys) {
+    if (hiddenByConf(p)) continue;
+    const v = boxIoU(p.box, S.pin.box); if (v > bv) { bv = v; best = p; }
+  }
+  if (!best) return;
+  if (best.tid && T && S.frameTr && S.frameTr.state === "ok") {       // it has a track here: follow that
+    S.pin = null; setTrackState(trackOf(T, it.group, best.tid)); return;
+  }
+  S.pinPoly = best; S.pin.box = best.box;
+}
+function unfollow() {
+  S.pin = S.pinPoly = null;
+  if (S.track) setTrackState(null);
+  updateTrackBox(); draw();
+}
+// go to the previous / next frame (list order) that has the selected walrus
+function stepTrack(d, wrap) {
+  if (!S.track) return;
+  const idx = S.items.map((it, i) => i).filter(i => inTrack(S.items[i]));
+  if (!idx.length) return;
+  let j = d > 0 ? idx.find(i => i > S.cur) : [...idx].reverse().find(i => i < S.cur);
+  if (j == null && wrap) j = d > 0 ? idx[0] : idx[idx.length - 1];
+  if (j == null) return;
+  if (!S.shown.includes(j)) { $("selFilter").value = "all"; applyFilter(); }
+  S.zoomToTrack = !!wrap;
+  select(j);
+}
+function centerOn(p, zoomIn) {
+  const r = cv.getBoundingClientRect(), v = S.view;
+  const [x0, y0, x1, y1] = p.box, size = Math.max(x1 - x0, y1 - y0, 1);
+  if (zoomIn || size * v.s < 30) v.s = Math.min(Math.max(Math.min(r.width, r.height) / (4 * size), 0.02), 4);
+  v.x = r.width / 2 - (x0 + x1) / 2 * v.s; v.y = r.height / 2 - (y0 + y1) / 2 * v.s;
+  S.fitted = false;
+}
+
+// ---------------------------------------------------------------- sex-age status (right click on a walrus)
+// The categories of the old app (global.r CATEGORIES: [name, short name, colour]); the class number of
+// a category is its position, the same as in the old app's labels and in sexage_aero.py.
+const SX = [
+  ["UNK", "UNK", "#9e9e9e"], ["JUVENILE 1-5", "JUV", "#f1c40f"], ["F 6-9", "F6-9", "#2ecc71"],
+  ["F 10-15", "F10-15", "#27ae60"], ["F 15", "F15", "#16a085"], ["M 6-9", "M6-9", "#3498db"],
+  ["M 10-15", "M10-15", "#2980b9"], ["M 15", "M15", "#8e44ad"], ["Calf", "Calf", "#e67e22"],
+  ["1", "1", "#ffe082"], ["2", "2", "#ffca28"], ["3", "3", "#ffa000"], ["4-5", "4-5", "#ff6f00"]];
+// the dialog follows the field form (Walrus Age Structure): juveniles, adult females, adult males, unknown
+const SX_FORM = [["Juveniles (age, years)", [8, 9, 10, 11, 12, 1]], ["Adult females", [2, 3, 4]],
+                 ["Adult males", [5, 6, 7]], ["Unknown", [0]]];
+const SX_ORDER = SX_FORM.flatMap(s => s[1]);
+function sxIndex(d) {
+  const list = d && Array.isArray(d.walruses) ? d.walruses.filter(w => SX[w.cls]) : [];
+  const byTrack = new Map(), byFrame = new Map();
+  for (const w of list) {
+    if (w.track) byTrack.set(w.group + "#" + w.track, w);
+    for (const f of Object.keys(w.at || {})) { if (!byFrame.has(f)) byFrame.set(f, []); byFrame.get(f).push(w); }
+  }
+  return { list, byTrack, byFrame };
+}
+S.sx = sxIndex(null);
+async function loadSexAge() {
+  const day = S.day; let d = null;
+  if (!day) return;
+  if (day.refresh) day.refresh();
+  const td = await tryDir(day, "Track"), fh = td && await tryFile(td, "SexAge.json");
+  if (fh) d = JSON.parse(await (await fh.getFile()).text());
+  if (day === S.day) setSexAge(d);
+}
+function setSexAge(d) { S.sx = sxIndex(d); S.sxGen++; applySexAge(); fillTrackList(); draw(); }
+// the status of each walrus on the photo on screen: by its track, else by a point kept on this photo
+function applySexAge() {
+  const it = S.items[S.cur]; if (!S.currentPolys || !it) return;
+  const here = S.sx.byFrame.get(it.base) || [];
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (const p of S.currentPolys) {
+    let w = p.tid ? S.sx.byTrack.get(it.group + "#" + p.tid) : null;
+    if (!w) for (const e of here) {
+      const a = e.at[it.base], x = a[0] * S.imgW, y = a[1] * S.imgH, b = p.box;
+      if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && ctx.isPointInPath(p.path, x, y)) { w = e; break; }
+    }
+    p.sx = w || null;
+  }
+  ctx.restore();
+}
+// statuses given in the group of the photo on screen (overlay)
+function sxSummary(it) {
+  const ws = S.sx.list.filter(w => w.group === it.group); if (!ws.length) return "";
+  const n = new Map(); for (const w of ws) n.set(w.cls, (n.get(w.cls) || 0) + 1);
+  return "<br><span style='color:#8b939e'>Sex-age in " + esc(it.group || "this folder") + ": " +
+    SX_ORDER.filter(c => n.get(c)).map(c => "<span style='color:" + SX[c][2] + "'>" + esc(SX[c][1]) + "</span> " + n.get(c)).join(" · ") +
+    " (" + ws.length + " walrus" + (ws.length > 1 ? "es" : "") + ")</span>";
+}
+const sxOpen = () => !$("sxMenu").classList.contains("hidden");
+function closeSx() { $("sxMenu").classList.add("hidden"); }
+function openSx(p, e, ix, iy) {
+  const it = S.items[S.cur], m = $("sxMenu"), cur = p.sx ? p.sx.cls : -1;
+  const T = S.frameTr && S.frameTr.T, t = p.tid && T ? T.byId.get(p.tid) : null;
+  const btn = c => "<button data-c='" + c + "'" + (c === cur ? " class='on'" : "") + (S.server ? "" : " disabled") +
+    "><i style='background:" + SX[c][2] + "'></i>" + esc(SX[c][0]) + "</button>";
+  m.innerHTML = "<div class='h'>Sex-age status · " + (p.tid ? "walrus <b>#" + p.tid + "</b> of " + esc(it.group) +
+      (t ? ", on " + frLabel(t[1]) : "") : "walrus <b>without a track</b> (this photo)") + "</div>" +
+    SX_FORM.map(([h, cs]) => "<div class='sec'>" + h + "</div><div class='opts'>" + cs.map(btn).join("") + "</div>").join("") +
+    "<div class='foot'><button data-c='-1'" + (cur < 0 || !S.server ? " disabled" : "") + ">No status</button>" +
+    "<span class='muted'>Esc: close</span></div>" +
+    (S.server ? "" : "<div class='note'>Statuses are saved by WLRS_AERO.bat: open the viewer with it.</div>");
+  m.classList.remove("hidden");
+  const r = m.parentElement.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+  m.style.left = Math.max(4, Math.min(e.clientX - r.left + 10, r.width - mw - 4)) + "px";
+  m.style.top = Math.max(4, Math.min(e.clientY - r.top + 10, r.height - mh - 4)) + "px";
+  m.onclick = ev => {
+    const b = ev.target.closest("button"); if (!b || b.disabled) return;
+    closeSx(); saveSx(p, +b.dataset.c, ix, iy, it).catch(err);
+  };
+}
+async function saveSx(p, cls, ix, iy, it) {
+  const r = await fetch("/api/sexage", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ day: S.dayName, group: it.group, track: p.tid || 0, frame: it.base,
+      x: ix / S.imgW, y: iy / S.imgH, cls: cls < 0 ? null : cls, id: p.sx ? p.sx.id : null }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { alert("Status not saved: " + (j.error || "error " + r.status)); return; }
+  setSexAge(j.data);
+}
+
+// ---------------------------------------------------------------- drawing
+const cv = $("cv"), ctx = cv.getContext("2d");
+function resize() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (S.cssW && !S.fitted && S.view) {       // keep the same point in the middle of the view
+    S.view.x += (r.width - S.cssW) / 2; S.view.y += (r.height - S.cssH) / 2;
+  }
+  S.cssW = r.width; S.cssH = r.height;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  if (S.fitted) fit();                       // still "whole frame" view: keep it whole after a resize
+  draw();
+}
+function fit() {
+  if (!S.imgW) return;
+  const r = cv.getBoundingClientRect();
+  const s = Math.min(r.width / S.imgW, r.height / S.imgH) * 0.98;
+  S.view = { s, x: (r.width - S.imgW * s) / 2, y: (r.height - S.imgH * s) / 2 };
+  S.fitted = true;
+}
+const hiddenByConf = p => (S.conf > 0 && p.conf != null && p.conf < S.conf) ||   // Confidence and
+  (S.disp.size > 0 && p.rel > S.disp.size);                                       // Size sliders
+const rgba = (c, a) => "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a.toFixed(3) + ")";
+// own colour of each walrus (track id): golden-angle hues, the same on every photo of the group
+const trackCol = (id, a) => "hsla(" + ((id * 137.508) % 360).toFixed(1) + ",90%," + (52 + (id % 3) * 8) + "%," + a.toFixed(3) + ")";
+// tracks state of the photo on screen, for the overlay (walrus tracks on)
+function trackNote() {
+  if (!S.disp.tracks || !S.items[S.cur]) return "";
+  const st = S.frameTr ? S.frameTr.state : "nopred", T = S.frameTr && S.frameTr.T;
+  const g = S.items[S.cur].group;
+  const building = P.busy && P.label && P.label.startsWith("tracks ") && P.label.endsWith("/ " + g);
+  const t = st === "ok" ? fmtN(T.nMulti) + " walruses tracked on 2+ photos of " + esc(g) + " · click one to follow it"
+    : st === "nopred" ? "" : st === "nogroups" ? "no groups yet: walruses are tracked within a group (Predict finds them)"
+    : st === "nogroup" ? "photo in no group: no tracks" : st === "overview" ? "overview photo (other zoom): no tracks"
+    : building ? "building the tracks of " + esc(g) + "…"
+    : !S.server ? "no tracks for " + esc(g) + " (they are built by WLRS_AERO.bat)"
+    : (st === "stale" ? "tracks of " + esc(g) + " are out of date" : "no tracks for " + esc(g) + " yet") +
+      (P.busy ? ": built after the running job" : "");
+  return t ? "<br><span style='color:#8b939e'>Tracks: " + t + "</span>" : "";
+}
+function draw() {
+  const d = devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+  const hud = $("hud");
+  if (!S.current) { hud.classList.add("hidden"); return; }
+  const v = S.view;
+  ctx.setTransform(v.s * d, 0, 0, v.s * d, v.x * d, v.y * d);
+  ctx.imageSmoothingQuality = v.s < 0.5 ? "medium" : "low";
+  ctx.drawImage(S.current, 0, 0);
+  let n = null, nBig = 0;
+  const tp = trackPolyOnFrame();
+  if (S.currentPolys) {
+    const show = S.currentPolys.filter(p => !hiddenByConf(p));
+    n = show.length;
+    if (S.disp.size) for (const p of S.currentPolys) if (p.rel > S.disp.size && !(S.conf > 0 && p.conf != null && p.conf < S.conf)) nBig++;
+    ctx.lineJoin = "round";
+    // Display panel: opacity (0 = faint outlines only), colour, walrus tracks (own colour each)
+    const D = S.disp, fa = 0.8 * D.op, sa = 0.25 + 0.75 * Math.min(1, D.op * 2.5);
+    const byTrack = D.tracks && S.frameTr && S.frameTr.state === "ok";
+    if ($("chkMasks").checked) {
+      ctx.lineWidth = Math.max(1.2 / v.s, 1);
+      const bf = rgba(D.rgb, fa), bs = rgba(D.rgb, sa);
+      ctx.fillStyle = bf; ctx.strokeStyle = bs;
+      for (const p of show) {
+        if (p === tp) continue;
+        if (byTrack) {
+          if (p.tid) { ctx.fillStyle = trackCol(p.tid, fa); ctx.strokeStyle = trackCol(p.tid, sa); }
+          else { ctx.fillStyle = bf; ctx.strokeStyle = bs; }
+        }
+        if (fa > 0) ctx.fill(p.path);
+        ctx.stroke(p.path);
+      }
+    }
+    if (tp) {                    // the selected walrus (click), always drawn: its outline marks it, its fill
+      ctx.lineWidth = Math.max(3 / v.s, 2);     // follows Opacity like all masks (0% = the animal is seen)
+      if (fa > 0 && $("chkMasks").checked) {
+        ctx.fillStyle = byTrack ? trackCol(tp.tid, fa) : rgba([0, 225, 255], fa);
+        ctx.fill(tp.path);
+      }
+      ctx.strokeStyle = byTrack ? "#fff" : "rgb(0,225,255)";
+      ctx.stroke(tp.path);
+    }
+    // sex-age status (right click): a label in the colour of its category just above the walrus
+    // (not on it: the animal stays visible)
+    const sxs = $("chkMasks").checked ? show.filter(p => p.sx) : [];
+    if (tp && tp.sx && !sxs.includes(tp)) sxs.push(tp);
+    if (sxs.length) {
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+      ctx.font = "600 11px 'Segoe UI', sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,.65)";
+      for (const p of sxs) {
+        const top = v.y + p.box[1] * v.s - 11, bottom = v.y + p.box[3] * v.s + 11;
+        const c = SX[p.sx.cls], x = v.x + (p.box[0] + p.box[2]) / 2 * v.s, y = top >= 10 ? top : bottom;
+        const w = ctx.measureText(c[1]).width + 10;
+        ctx.fillStyle = c[2]; ctx.beginPath(); ctx.roundRect(x - w / 2, y - 8, w, 16, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#111"; ctx.fillText(c[1], x, y + 0.5);
+      }
+    }
+  }
+  const it = S.items[S.cur];
+  hud.classList.remove("hidden");
+  hud.innerHTML = (n == null ? "<span style='color:#8b939e'>not predicted</span>" : "Walruses: <b>" + n + "</b>") +
+    (nBig ? " <span style='color:#8b939e' title='Masks over the Size limit (Display): patches of sea, surf, sand or tundra'>(" +
+      nBig + " too big hidden)</span>" : "") +
+    (S.track ? " &nbsp;<span class='t'>#" + S.track.id + (tp ? " · " + S.track.n + " frames" : " · not here") + "</span>" : "") +
+    (tp && tp.sx ? " &nbsp;<span style='color:" + SX[tp.sx.cls][2] + "'>" + esc(SX[tp.sx.cls][0]) + "</span>" : "") +
+    (S.pin ? " &nbsp;<span class='t'>" + (tp ? "clicked walrus (no track)" : "clicked walrus · not found here") + "</span>" : "") +
+    "<br>" + esc(S.dayName) + " / " + esc(relPath(it)) +
+    (S.grouped ? " · group " + esc(it.group || "none") + (it.overview ? " (overview)" : "") : "") +
+    "<br><span style='color:#8b939e'>" + (S.shown.indexOf(S.cur) + 1) + " of " + S.shown.length +
+    " · " + S.imgW + "×" + S.imgH + " · zoom " + Math.round(v.s * 100) + "%</span>" + trackNote() + sxSummary(it);
+}
+let raf = 0; const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
+
+// ---------------------------------------------------------------- interaction
+cv.addEventListener("wheel", e => {
+  e.preventDefault(); if (!S.current) return;
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const k = Math.exp(-e.deltaY * 0.0015), v = S.view;
+  const ns = Math.min(Math.max(v.s * k, 0.01), 8);
+  v.x = mx - (mx - v.x) * ns / v.s; v.y = my - (my - v.y) * ns / v.s; v.s = ns;
+  S.fitted = false;
+  redraw();
+}, { passive: false });
+let drag = null;
+cv.addEventListener("pointerdown", e => {               // left button: pan / click; right: status dialog
+  if (e.button !== 0) return;
+  drag = { x: e.clientX, y: e.clientY, vx: S.view.x, vy: S.view.y, moved: false }; cv.setPointerCapture(e.pointerId); cv.classList.add("drag");
+});
+document.addEventListener("pointerdown", e => { if (sxOpen() && !$("sxMenu").contains(e.target)) closeSx(); }, true);
+cv.addEventListener("pointermove", e => {
+  if (!drag) return;
+  if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) { drag.moved = true; S.fitted = false; }
+  S.view.x = drag.vx + e.clientX - drag.x; S.view.y = drag.vy + e.clientY - drag.y; redraw();
+});
+cv.addEventListener("pointerup", e => {
+  const click = drag && !drag.moved; drag = null; cv.classList.remove("drag");
+  if (click) clickCanvas(e);
+});
+cv.addEventListener("dblclick", () => { fit(); draw(); });
+// a click on a walrus mask follows it: on the next photos the view stays zoomed on it ([ ] keys:
+// the photos with it); a click beside the walruses or on it again (or Esc) lets it go
+// the walrus mask under the mouse: {hit, ix, iy (photo px), cur (the followed one)}
+function hitTest(e) {
+  const r = cv.getBoundingClientRect(), v = S.view;
+  const ix = (e.clientX - r.left - v.x) / v.s, iy = (e.clientY - r.top - v.y) / v.s;
+  const cur = trackPolyOnFrame();
+  let hit = null;
+  if (S.currentPolys && S.current) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (let j = S.currentPolys.length - 1; j >= 0; j--) {
+      const p = S.currentPolys[j];
+      if (hiddenByConf(p) && p !== cur) continue;
+      const b = p.box; if (ix < b[0] || ix > b[2] || iy < b[1] || iy > b[3]) continue;
+      if (ctx.isPointInPath(p.path, ix, iy)) { hit = p; break; }
+    }
+    ctx.restore();
+  }
+  return { hit, ix, iy, cur };
+}
+function clickCanvas(e) {
+  if (!S.currentPolys || !S.current) return;
+  const { hit, cur } = hitTest(e);
+  if (!hit || hit === cur) { if (S.track || S.pin) unfollow(); return; }   // beside the walruses / the same one again
+  follow(hit);
+}
+function follow(hit) {
+  const it = S.items[S.cur];
+  if (hit.tid) { pickTrack(it.group, hit.tid, "click"); return; }
+  // no track for it: followed by its place; the tracks of its group are built meanwhile (server)
+  setTrackState(null);
+  S.pin = { group: it.group, box: hit.box }; S.pinPoly = hit;
+  ensureTracks(true);
+  updateTrackBox(); draw();
+}
+// right click on a walrus: it is followed (white outline) and its sex-age status is asked
+cv.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  const { hit, ix, iy, cur } = hitTest(e);
+  if (!hit) { closeSx(); return; }
+  if (hit !== cur) follow(hit);
+  openSx(hit, e, ix, iy);
+});
+function step(d) {
+  const pos = S.shown.indexOf(S.cur);
+  const j = S.shown[Math.min(Math.max(pos + d, 0), S.shown.length - 1)];
+  if (j != null && j !== S.cur) select(j);
+}
+document.addEventListener("keydown", e => {
+  if (sxOpen() && e.key === "Escape") { closeSx(); return; }        // the status dialog first
+  if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") { if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.target.blur(); }
+  if (e.key === "ArrowRight" || e.key === "PageDown") { step(1); e.preventDefault(); }
+  else if (e.key === "ArrowLeft" || e.key === "PageUp") { step(-1); e.preventDefault(); }
+  else if (e.key === "]") stepTrack(1);
+  else if (e.key === "[") stepTrack(-1);
+  else if (e.key === "m" || e.key === "M" || e.key === "ь" || e.key === "Ь") { $("chkMasks").checked = !$("chkMasks").checked; draw(); }
+  else if (/^[tTеЕ]$/.test(e.key) && !e.ctrlKey && !e.metaKey) setTracksOn(!S.disp.tracks);
+  else if (e.key === "f" || e.key === "F" || e.key === "а" || e.key === "А") { fit(); draw(); }
+  else if (e.key === "Escape") {
+    if (!S.multi.size && (S.track || S.pin)) unfollow();
+    S.multi.clear(); anchor = -1; markMulti();
+  }
+  else if ((e.ctrlKey || e.metaKey) && /^[aAфФ]$/.test(e.key)) { S.multi = new Set(S.shown); markMulti(); e.preventDefault(); }
+});
+$("chkMasks").onchange = draw;
+// Display settings: mask opacity and colour, walrus tracks, size limit (0 = none); kept for the next start
+S.disp = { op: 0.3, color: "#ffc400", tracks: false, size: SIZE_TRACKS };
+try { Object.assign(S.disp, JSON.parse(localStorage.getItem("wlrsDisp") || "{}")); } catch { }
+function setDisp(save) {
+  const D = S.disp, c = D.color;
+  D.rgb = [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16) || 0);
+  $("opRange").value = D.op; $("opVal").textContent = Math.round(D.op * 100) + "%";
+  $("maskColor").value = c; $("chkTracks").checked = D.tracks;
+  $("sizeRange").value = D.size || $("sizeRange").max; $("sizeVal").textContent = D.size ? D.size + "×" : "off";
+  document.documentElement.style.setProperty("--mask", D.rgb.join(", "));
+  if (save) localStorage.setItem("wlrsDisp", JSON.stringify({ op: D.op, color: D.color, tracks: D.tracks, size: D.size }));
+}
+setDisp();
+$("opRange").oninput = e => { S.disp.op = +e.target.value; setDisp(true); redraw(); };
+$("maskColor").oninput = e => { S.disp.color = e.target.value; setDisp(true); redraw(); };
+$("sizeRange").oninput = e => {                  // right end: no size limit
+  const v = +e.target.value; S.disp.size = v >= +e.target.max ? 0 : v; setDisp(true); draw();
+};
+$("sizeRange").onchange = () => $("confRange").onchange();   // the counts follow it, as for Confidence
+function setTracksOn(on) {                        // the followed walrus stays followed
+  S.disp.tracks = on; setDisp(true);
+  if (on) $("viewBox").open = true;               // the walrus list is there (T key with Display closed)
+  fillTrackList(); draw(); ensureTracks();
+}
+$("chkTracks").onchange = e => setTracksOn(e.target.checked);
+// walrus tracks on (or a walrus clicked: force): the group on screen gets its tracks built when it
+// has none or they are out of date (one job at a time; once per group until its predictions change)
+S.trTried = new Set();
+function ensureTracks(force) {
+  if (!(S.disp.tracks || force) || !S.server || P.busy || !S.dayName) return;
+  const it = S.items[S.cur], st = S.frameTr && S.frameTr.state;
+  if (!it || !it.group || !(st === "none" || st === "stale")) return;
+  const key = S.dayName + "/" + it.group;
+  if (S.trTried.has(key)) return;
+  S.trTried.add(key);
+  P.busy = true;                                   // until the status says otherwise
+  fetch("/api/track", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ day: S.dayName, group: it.group }) }).catch(() => {}).finally(pollStatus);
+}
+function setConf(c) { S.conf = c; $("confRange").value = c; $("confVal").textContent = c.toFixed(2); }
+$("confRange").oninput = e => { setConf(+e.target.value); draw(); };
+$("confRange").onchange = () => {
+  updateTrackBox();
+  S.items.forEach(it => { if (it.count !== -1) it.count = null; });
+  $("stTotal").textContent = "…"; countAll(++S.listToken);
+};
+$("selFilter").onchange = () => {
+  applyFilter();
+  if (S.shown.length && !S.shown.includes(S.cur)) select(S.shown[0]);
+};
+$("selDay").onchange = e => {
+  if (e.target.value === CHOOSE) {                         // stays on the day until a folder is chosen
+    e.target.value = S.dayName || ""; chooseRoot().catch(err); return;
+  }
+  if (e.target.value) openDay(e.target.value).catch(err);
+};
+$("selGroup").onchange = e => {                     // show only this group (the selection is cleared)
+  S.groupSel = e.target.value; S.multi.clear(); anchor = -1;
+  applyFilter(); markMulti(); fillTrackList();
+  if (S.shown.length && !S.shown.includes(S.cur)) select(S.shown[0], true);
+};
+$("viewBox").open = localStorage.getItem("wlrsView") === "1" || S.disp.tracks;   // tracks on: their walrus list is there
+$("viewBox").ontoggle = () => localStorage.setItem("wlrsView", $("viewBox").open ? "1" : "0");
+$("selTrack").onchange = e => {                     // "group\u0001id": jump to it, zoomed in
+  const [g, id] = e.target.value.split(TV);
+  if (id) pickTrack(g, +id, "list"); else unfollow();
+};
+$("trPrev").onclick = () => stepTrack(-1);
+$("trNext").onclick = () => stepTrack(1);
+window.addEventListener("resize", resize);
+
+// the panel can be made wider (more room for the photo list)
+(() => {
+  const w = +localStorage.getItem("wlrsSide"); if (w) document.body.style.setProperty("--side", w + "px");
+  const h = $("resizer");
+  h.addEventListener("pointerdown", e => {
+    h.setPointerCapture(e.pointerId); h.classList.add("on");
+    const mv = ev => { const x = Math.min(Math.max(ev.clientX, 260), innerWidth * 0.6); document.body.style.setProperty("--side", x + "px"); };
+    const up = ev => { h.classList.remove("on"); h.removeEventListener("pointermove", mv); h.removeEventListener("pointerup", up);
+      localStorage.setItem("wlrsSide", Math.round(Math.min(Math.max(ev.clientX, 260), innerWidth * 0.6))); resize(); };
+    h.addEventListener("pointermove", mv); h.addEventListener("pointerup", up);
+  });
+})();
+
+function message(t) { $("msg").classList.remove("hidden"); $("msg").innerHTML = "<div>" + t + "</div>"; }
+function hideMessage() { $("msg").classList.add("hidden"); }
+function err(e) { console.error(e); message("Error: " + esc(e && e.message || e)); }
+
+// ---------------------------------------------------------------- prediction and tracks (server mode only)
+const P = { since: 0, jobId: 0, timer: 0, busy: false };
+const fmtT = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? h + " h " + m + " min" : m ? m + " min " + (s % 60) + " s" : (s % 60) + " s"; };
+
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { alert(j.error || ("Error " + r.status)); return false; }
+  pollStatus();
+  return true;
+}
+async function startPredict(scope) {
+  if (!S.server || !S.dayName) return;
+  const it = S.items[S.cur];
+  const body = { day: S.dayName, group: it ? it.group : "", scope };
+  if (scope === "frames") {
+    const idx = S.multi.size ? [...S.multi] : [S.cur];
+    body.files = idx.filter(i => S.items[i]).sort((a, b) => a - b).map(i => relPath(S.items[i]));
+    if (!body.files.length) return;
+  }
+  if (scope === "group" && !it) return;
+  if (scope === "day" && !confirm("Predict the whole day " + S.dayName + "?\n\nFinished frames are skipped; the tracks are built at the end.")) return;
+  if (scope === "all" && !confirm("Predict all days in\n" + S.server.root + " ?\n\nThis can take many hours. " +
+      "Finished frames are skipped; you can stop with the Stop button.")) return;
+  await post("/api/predict", body);
+}
+// which processor predicts: "GPU (name)" or "CPU (n threads)"; the note says why (hover)
+function showDevice(dev, note) {
+  const el = $("pDev");
+  if (!dev) { el.textContent = ""; return; }
+  let tip = note || "";
+  if (/no GPU support in the installed components/.test(tip))
+    tip += ".\nTo use the graphics card: close the program, delete the folder 'python' in the program " +
+           "folder and start WLRS_AERO.bat again (internet needed once).";
+  el.innerHTML = "Compute: <b>" + esc(dev) + "</b>";
+  el.title = tip;
+}
+async function pollStatus() {
+  clearTimeout(P.timer);
+  let s;
+  try { s = await (await fetch("/api/status?since=" + P.since)).json(); }
+  catch { P.timer = setTimeout(pollStatus, 3000); return; }
+  if (s.id !== P.jobId) {                       // a new job: take its list from the start
+    P.jobId = s.id; P.since = 0;
+    if (s.nfinished) { s = await (await fetch("/api/status?since=0")).json(); }
+  }
+  P.since = s.nfinished;
+  showDevice(s.device, s.deviceNote);
+  if (s.finished.length) await applyFinished(s.finished).catch(console.error);
+  const busy = P.busy = s.running;
+  P.label = s.label || "";
+  if (S.disp.tracks) { draw(); if (!busy) ensureTracks(); }     // overlay: tracks being built / built
+  $("pProg").classList.toggle("hidden", !(busy || s.error));   // progress only while it runs (or an error)
+  for (const b of ["pCur", "pGroup", "pDay", "pAll", "gDay", "gAll"]) $(b).disabled = busy;
+  updatePredBtn();
+  $("pSel").disabled = busy || S.multi.size === 0;
+  $("trBuild").disabled = busy;
+  $("pStop").classList.toggle("hidden", !busy);
+  if (s.id) {
+    $("pBar").style.width = (s.total ? 100 * s.done / s.total : busy ? 0 : 100) + "%";
+    const head = (busy ? "Running: " : s.error ? "Error: " : s.stopped ? "Stopped: " : "Done: ") + esc(s.label);
+    let t = head;
+    if (s.total) t += "<br>" + fmtN(s.done) + " of " + fmtN(s.total) + " frames" +
+      (s.skipped ? " (" + fmtN(s.skipped) + " were ready)" : "") +
+      (s.kind === "groups" ? (s.groups != null ? " · groups " + fmtN(s.groups) : "")
+        : " · walruses " + fmtN(s.walruses) + (s.groups != null ? " · groups " + fmtN(s.groups) : ""));
+    if (busy && s.eta != null) t += " · ~" + fmtT(s.eta) + " left";
+    if (s.error) t += "<br><span style='color:#ff7b72'>" + esc(s.error) + "</span>";
+    if (busy && s.current) t += "<span class='cur'>" + esc(s.current) + "</span>";
+    $("pText").innerHTML = t;
+  }
+  P.timer = setTimeout(pollStatus, busy ? 1000 : 5000);
+}
+// new .txt / track files appeared: refresh counts, list, masks and tracks on screen
+async function applyFinished(fin) {
+  const mine = fin.filter(f => f.day === S.dayName);
+  if (!mine.length || !S.day) return;
+  if (mine.some(f => f.stem != null || f.groups != null)) S.trTried.clear();   // tracks may be built again
+  if (mine.some(f => f.groups != null)) {            // new Groups.json: rebuild the list, stay on the photo
+    const it = S.items[S.cur], rel = it ? relPath(it) : null;
+    S.groupKeep = S.groupSel;                        // and in the same group, if it is still there
+    await openDay(S.dayName);
+    const i = rel == null ? -1 : S.items.findIndex(x => relPath(x) === rel);
+    if (i >= 0 && i !== S.cur && S.shown.includes(i)) await select(i, true);
+    return;                                          // tracks are read again with the new list
+  }
+  const preds = mine.filter(f => f.stem != null), trks = mine.filter(f => f.track != null);
+  let touchedCur = false;
+  if (preds.length) {
+    const stems = new Map(preds.map(f => [f.stem, f.n]));
+    S.day.refresh && S.day.refresh();
+    S.predDir = await tryDir(S.day, "Predict");
+    if (!S.predDir) return;
+    S.items.forEach((it, i) => {
+      if (!stems.has(it.stem)) return;
+      S.polys.delete(i);
+      it.count = S.conf > 0 || S.disp.size ? null : stems.get(it.stem);
+      if (i === S.cur) touchedCur = true;
+    });
+    // recount items whose count depends on the confidence slider
+    for (const it of S.items) {
+      if (it.count === null && stems.has(it.stem)) {
+        const fh = await tryFile(S.predDir, it.stem + ".txt");
+        it.count = fh ? countLines(await (await fh.getFile()).text(), S.conf) : -1;
+      }
+    }
+    refreshCounts();
+    const known = S.items.filter(it => it.count >= 0);
+    $("stTotal").textContent = known.length ? fmtN(known.reduce((a, it) => a + it.count, 0)) : "—";
+    if ($("selFilter").value === "with" || $("selFilter").value === "none") applyFilter();
+  }
+  const cur = S.items[S.cur];
+  for (const f of trks) {
+    loadTracks(f.track, true);                       // ids are renumbered when tracks are rebuilt:
+    if (S.track && S.track.group === f.track) {      // the followed walrus is found again by its place
+      const tp = trackPolyOnFrame();
+      if (tp) S.pin = { group: f.track, box: tp.box };
+      setTrackState(null);
+    }
+    if (cur && cur.group === f.track) touchedCur = true;
+  }
+  if (trks.length) loadSexAge().catch(() => {});   // walruses with a status got their new numbers
+  if (touchedCur && cur) {
+    const i = S.cur, [polys, T] = await Promise.all([loadPolys(i), loadTracks(cur.group)]);
+    if (i === S.cur && S.current) {
+      S.frameTr = frameTracks(cur, T, polys);
+      S.currentPolys = polys ? buildPaths(polys, S.imgW, S.imgH, S.frameTr.ids) : null;
+      followOnFrame(cur, T);
+      applySexAge();
+      updateTrackBox(T);
+      draw();
+    }
+  }
+}
+$("pCur").onclick = () => { const m = new Set(S.multi); S.multi.clear(); startPredict("frames").finally(() => { S.multi = m; markMulti(); }); };
+$("pSel").onclick = () => startPredict("frames");
+$("pGroup").onclick = () => startPredict("group");
+$("pDay").onclick = () => startPredict("day");
+$("pAll").onclick = () => startPredict("all");
+$("trBuild").onclick = () => { const it = S.items[S.cur]; if (it) post("/api/track", { day: S.dayName, group: it.group }); };
+$("pStop").onclick = () => fetch("/api/stop", { method: "POST" }).then(pollStatus);
+// the one Predict button: the selected photos (or the photo on screen), then the day is grouped again
+async function predictSelected() {
+  if (!S.server || !S.dayName || P.busy) return;
+  const idx = predTargets();
+  if (!idx.length) return;
+  if (idx.length > 1) {
+    const done = idx.filter(i => S.items[i].count >= 0).length;
+    if (!confirm("Predict " + fmtN(idx.length) + " photos of " + S.dayName + "?" +
+        (done ? "\n\n" + fmtN(done) + " of them are already predicted: they are predicted again." : "") +
+        "\n\nThen the photos of the day are split into groups again.")) return;
+  }
+  await post("/api/predict", { day: S.dayName, scope: "frames", files: idx.map(i => relPath(S.items[i])), regroup: true });
+}
+$("pPred").onclick = predictSelected;
+// find the groups (photo series from one hover point) of this day / all days, then build their tracks
+async function findGroups(scope) {
+  if (!S.server || !S.dayName) return;
+  if (scope === "all" && !confirm("Find the groups of all days in\n" + S.server.root + " ?\n\n" +
+      "About 1 minute per 1000 photos; the tracks of the new groups are built at the end. Predict first: " +
+      "series without walruses are left out only where the photos are predicted.")) return;
+  await post("/api/groups", scope === "all" ? { scope } : { day: S.dayName, scope: "day" });
+}
+$("gDay").onclick = () => findGroups("day");
+$("gAll").onclick = () => findGroups("all");
+// copy this frame / the selected frames with their prediction to <root>\Labeling (labeling\WLRS_LABEL.bat)
+$("toLab").onclick = async () => {
+  if (!S.server || !S.dayName) return;
+  const idx = (S.multi.size ? [...S.multi] : [S.cur]).filter(i => S.items[i]).sort((a, b) => a - b);
+  if (!idx.length) return;
+  // the result is shown on the button for a few seconds (details in its tooltip)
+  const b = $("toLab"), tip = b.dataset.tip || (b.dataset.tip = b.title);
+  const show = (t, long, bad) => { b.textContent = t; b.title = long ? long + "\n\n" + tip : tip; b.style.color = bad ? "#ff7b72" : "";
+    clearTimeout(S.toLabT); S.toLabT = setTimeout(() => { S.toLabBusy = false; b.style.color = ""; markMulti(); }, 4000); };
+  S.toLabBusy = true; b.disabled = true; b.textContent = "Copying…";
+  try {
+    const r = await fetch("/api/to_label", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ day: S.dayName, files: idx.map(i => relPath(S.items[i])) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ("error " + r.status));
+    const fr = j.frames, cnt = k => fr.filter(f => f.status.startsWith(k)).length;
+    const long = (fr.length === 1 ? fr[0].stem.split("__").pop() + ": " + fr[0].status
+      : "Copied " + cnt("copied") + (cnt("already") ? " · already there " + cnt("already") : "") +
+        (cnt("missing") ? " · not found " + cnt("missing") : "")) + "\nOpen with labeling\\WLRS_LABEL.bat · " + j.dir;
+    show(cnt("copied") ? "Copied ✓" + (fr.length > 1 ? " " + cnt("copied") : "") : cnt("already") ? "Already there" : "Not found",
+         long, !cnt("copied") && !cnt("already"));
+  } catch (e) { show("Error", e.message, true); }
+  finally { b.disabled = false; }
+};
+
+// ---------------------------------------------------------------- first start: install components
+// Served by launcher.ps1 while the program's own Python is not installed yet.
+function showSetup() {
+  $("btnOpen").classList.add("hidden");
+  message('<div class="setup"><h2>WLRS AERO — first start</h2>' +
+    '<p>Prediction needs a few components: Python 3.12, numpy, OpenCV and ONNX Runtime ' +
+    '(uses the graphics card if there is a suitable one, else the processor).</p>' +
+    '<p>They are installed into the program folder (subfolder <code>python</code>): nothing is installed into Windows ' +
+    'and no administrator rights are needed. Needs internet: about 100 MB is downloaded (~360 MB on disk), 1–2 minutes.</p>' +
+    '<p>Afterwards the program folder can be copied to other computers as it is.</p>' +
+    '<button id="btnSetup" class="primary">Install components</button>' +
+    '<pre id="setupLog"></pre></div>');
+  $("btnSetup").onclick = runSetup;
+}
+async function runSetup() {
+  const b = $("btnSetup"); b.disabled = true; b.textContent = "Installing…";
+  try {
+    const r = await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+  } catch (e) { b.disabled = false; b.textContent = "Try again"; $("setupLog").textContent = "Error: " + e.message; return; }
+  pollSetup();
+}
+async function pollSetup() {
+  let s;
+  try { s = await (await fetch("/api/setup/status", { cache: "no-store" })).json(); }
+  catch { setTimeout(pollSetup, 1500); return; }
+  const log = $("setupLog"); log.textContent = s.log || "…"; log.scrollTop = log.scrollHeight;
+  if (s.running || !s.started) { setTimeout(pollSetup, 1000); return; }
+  const b = $("btnSetup");
+  if (s.ok) { b.textContent = "Done, starting the program…"; waitForServer(); }
+  else { b.disabled = false; b.textContent = "Try again"; }
+}
+async function waitForServer() {          // launcher.ps1 hands the port over to wlrs_server.py
+  try {
+    const i = await (await fetch("/api/info", { cache: "no-store" })).json();
+    if (!i.setup) { location.reload(); return; }
+  } catch { }
+  setTimeout(waitForServer, 700);
+}
+
+async function detectServer() {
+  if (!/^https?:$/.test(location.protocol)) return null;
+  try { const r = await fetch("/api/info", { cache: "no-store" }); return r.ok ? await r.json() : null; }
+  catch { return null; }
+}
+
+// ---------------------------------------------------------------- start
+$("btnOpen").onclick = async () => {
+  if (!window.showDirectoryPicker) { message("This browser cannot open folders. Please use <b>Chrome</b> or <b>Edge</b>."); return; }
+  try { await openRoot(await window.showDirectoryPicker({ id: "wlrs-aero", mode: "read" })); }
+  catch (e) { if (e.name !== "AbortError") err(e); }
+};
+(async () => {
+  resize();
+  setConf(S.conf);
+  S.server = await detectServer();
+  if (S.server && S.server.setup) { S.server = null; showSetup(); return; }
+  if (S.server) {                               // opened through WLRS_AERO.bat: folder comes from the server
+    if (S.server.viewConf != null) setConf(S.server.viewConf);
+    $("btnOpen").classList.add("hidden");
+    $("topBox").classList.add("hidden");           // nothing to show there: the folder comes from the server
+    $("predBox").classList.remove("hidden");
+    if (S.server.draft) $("draft").textContent = "draft model";
+    await openRoot(new HDir("", S.server.rootName)).catch(err);
+    $("rootName").innerHTML = "Folder: <b>" + esc(S.server.root) + "</b>";
+    pollStatus();
+    return;
+  }
+  if (!window.showDirectoryPicker) { message("This browser cannot open folders. Please use <b>Chrome</b> or <b>Edge</b>."); return; }
+  fillDays([], null, "—");                                 // the Day list can open a folder too
+  const h = await kvGet("root").catch(() => null);
+  if (h && h.queryPermission) {
+    const b = $("btnResume");
+    b.textContent = "Continue: " + h.name; b.classList.remove("hidden");
+    b.onclick = async () => {
+      if ((await h.requestPermission({ mode: "read" })) === "granted") openRoot(h).catch(err);
+    };
+    if ((await h.queryPermission({ mode: "read" })) === "granted") openRoot(h).catch(err);
+  }
+})();
+window.WLRS = { openRoot, state: S, pickTrack };   // for testing from the console
+</script>
+</body>
+</html>

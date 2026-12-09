@@ -1,0 +1,14 @@
+# Line ends are fixed here, so they are the same on every computer whatever git's own setting
+# (GitHub Desktop sets core.autocrlf=true, which would turn LF into CRLF on Windows checkouts).
+
+# text files: LF everywhere (Python, HTML, Markdown and JSON work with LF on Windows too)
+* text=auto eol=lf
+
+# Windows scripts: CRLF on checkout and in the GitHub ZIP (cmd.exe is happiest with CRLF)
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# the model
+*.onnx binary
+*.pt binary
