@@ -389,9 +389,18 @@ async function chooseRoot() {
   if (!S.server) return $("btnOpen").onclick();           // opened as a file: the browser's folder dialog
   const sel = $("selDay"); sel.disabled = true;
   let j;
+  const ask = body => fetch("/api/choose_root", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                   body: JSON.stringify(body) });
   try {
-    const r = await fetch("/api/choose_root", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    let r = await ask({});
     j = await r.json().catch(() => ({}));
+    if (!r.ok && j.dialogFailed) {               // e.g. PowerShell blocked by the company: type the path
+      const p = prompt("The Windows folder dialog could not be opened.\n(" + j.error + ")\n\n" +
+                       "Type or paste the path of the data folder (the folder with the day folders):", S.server.root || "");
+      if (!p) return;
+      r = await ask({ path: p });
+      j = await r.json().catch(() => ({}));
+    }
     if (!r.ok) { alert(j.error || ("Error " + r.status)); return; }
   } catch (e) { alert(e.message); return; }
   finally { sel.disabled = false; }
@@ -1337,14 +1346,11 @@ async function startPredict(scope) {
       "Finished frames are skipped; you can stop with the Stop button.")) return;
   await post("/api/predict", body);
 }
-// which processor predicts: "GPU (name)" or "CPU (n threads)"; the note says why (hover)
+// which processor predicts: "CPU (n threads)"; the note (hover) says more if any
 function showDevice(dev, note) {
   const el = $("pDev");
   if (!dev) { el.textContent = ""; return; }
-  let tip = note || "";
-  if (/no GPU support in the installed components/.test(tip))
-    tip += ".\nTo use the graphics card: close the program, delete the folder 'python' in the program " +
-           "folder and start WLRS_AERO.bat again (internet needed once).";
+  const tip = note || "";
   el.innerHTML = "Compute: <b>" + esc(dev) + "</b>";
   el.title = tip;
 }
@@ -1507,7 +1513,7 @@ function showSetup() {
   $("btnOpen").classList.add("hidden");
   message('<div class="setup"><h2>WLRS AERO — first start</h2>' +
     '<p>Prediction needs a few components: Python 3.12, numpy, OpenCV and ONNX Runtime ' +
-    '(uses the graphics card if there is a suitable one, else the processor).</p>' +
+    '(runs on the processor).</p>' +
     '<p>They are installed into the program folder (subfolder <code>python</code>): nothing is installed into Windows ' +
     'and no administrator rights are needed. Needs internet: about 100 MB is downloaded (~360 MB on disk), 1–2 minutes.</p>' +
     '<p>Afterwards the program folder can be copied to other computers as it is.</p>' +
@@ -1564,7 +1570,12 @@ $("btnOpen").onclick = async () => {
     $("topBox").classList.add("hidden");           // nothing to show there: the folder comes from the server
     $("predBox").classList.remove("hidden");
     if (S.server.draft) $("draft").textContent = "draft model";
-    await openRoot(new HDir("", S.server.rootName)).catch(err);
+    if (S.server.rootOk === false) {             // e.g. the default folder on a new computer
+      fillDays([], null, "(folder not found)");
+      message("Folder not found:<br><code>" + esc(S.server.root) + "</code><br><br>" +
+              "Choose the data folder (the folder with the day folders): first item of the <b>Day</b> list, " +
+              "<b>Choose data folder…</b>. It is remembered for the next starts.");
+    } else await openRoot(new HDir("", S.server.rootName)).catch(err);
     $("rootName").innerHTML = "Folder: <b>" + esc(S.server.root) + "</b>";
     pollStatus();
     return;

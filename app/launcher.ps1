@@ -13,6 +13,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+# Python's output reaches this window through a pipe, in the ANSI code page unless told otherwise:
+# a path with Cyrillic letters (C:\Users\Иван\...) would stop the server on an English Windows
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
 
 $App  = $PSScriptRoot                       # ...\WLRS_AERO\app
 $Base = Split-Path $App -Parent             # ...\WLRS_AERO (the program folder)
@@ -20,7 +24,11 @@ $Py   = Join-Path $Base 'python\python.exe'
 if (-not [IO.Path]::IsPathRooted($Server)) { $Server = Join-Path $Base $Server }
 if (-not (Test-Path -LiteralPath $Server)) { throw "Server script not found: $Server" }
 if (-not $SetupScript) { $SetupScript = Join-Path $App 'setup_python.ps1' }
-if (-not $Root) {                 # the folder chosen last time (viewer: Day list -> Choose data folder...)
+# a folder dragged onto the .bat or typed as "E:\" / "E:\my data\" arrives with a stray quote or a
+# trailing backslash, which Windows PowerShell would pass on to Python as an escaped quote
+$Root = $Root.Trim().Trim('"').TrimEnd('\')
+if ($Root -match '^[A-Za-z]:$') { $Root += '\' }
+if (-not $Root) {                # the folder chosen last time (viewer: Day list -> Choose data folder...)
     $Root = 'D:\WLRS\CompositionSurveys'
     try {
         $r = (Get-Content -LiteralPath (Join-Path $App 'settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json).root
@@ -29,9 +37,11 @@ if (-not $Root) {                 # the folder chosen last time (viewer: Day lis
 }
 
 function Test-Python {
-    if (-not (Test-Path $Py)) { return $false }
+    if (-not (Test-Path -LiteralPath $Py)) { return $false }   # literal: the folder name may hold [ ]
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    & $Py -c "import numpy, cv2, onnxruntime" 2>$null | Out-Null
+    # the CPU package "onnxruntime" must be there: an old folder with the GPU package
+    # (onnxruntime-directml) fails here, and the setup replaces it
+    & $Py -c "import numpy, cv2, onnxruntime, importlib.metadata as m; m.version('onnxruntime')" 2>$null | Out-Null
     $ok = ($LASTEXITCODE -eq 0)
     $ErrorActionPreference = $old
     return $ok
@@ -85,7 +95,9 @@ function Get-SetupStatus {
 
 $tl = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $Port)
 $tl.Start()
-if (-not $NoBrowser) { Start-Process $Url }
+if (-not $NoBrowser) {
+    try { Start-Process $Url } catch { Write-Host " (no browser opened by itself: open $Url in Edge or Chrome)" }
+}
 $handOver = $false
 while (-not $handOver) {
     $c = $tl.AcceptTcpClient()

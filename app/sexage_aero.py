@@ -25,6 +25,8 @@ import threading
 import time
 
 import cv2
+
+import winfs                                # app folder (on the path of the servers)
 import numpy as np
 
 import predict_aero as pa
@@ -60,7 +62,7 @@ def save(day_dir, d, track_dir="Track"):
     tmp = p + ".part"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, p)                  # never a half-written file
+    winfs.replace(tmp, p)               # never a half-written file
 
 
 def inner_point(poly):

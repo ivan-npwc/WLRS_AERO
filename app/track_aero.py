@@ -38,6 +38,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the embedded Python does not add it
 import predict_aero as pa  # noqa: E402
+import winfs  # noqa: E402
 
 IOU_THR = 0.30       # min polygon IoU to continue a track (same as the old script)
 MAX_GAP = 2          # a track survives this many frames without a match
@@ -297,7 +298,7 @@ def track_day_group(day_dir, group, paths=None, pred_dir="Predict", out_dir="Tra
     tmp = out + ".part"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(res, f, separators=(",", ":"))
-    os.replace(tmp, out)
+    winfs.replace(tmp, out)
     try:                       # walruses with a sex-age status get their new numbers (Track/SexAge.json)
         import sexage_aero as sx
         n = sx.remap(day_dir, group, res, dets, track_dir=out_dir)

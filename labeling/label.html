@@ -640,7 +640,16 @@ async function chooseFolder() {
   b.disabled = true; b.textContent = "Choosing…";
   try {
     await flushSave();
-    const r = await api("/api/choose_root", {});
+    let r;
+    try { r = await api("/api/choose_root", {}); }
+    catch (e) {                                  // e.g. PowerShell blocked by the company: type the path
+      if (!/^Folder dialog/.test(e.message)) throw e;
+      const p = prompt("The Windows folder dialog could not be opened.\n(" + e.message + ")\n\n" +
+                       "Type or paste the path of the data folder (or of its Labeling folder):",
+                       (S.info && S.info.root) || "");
+      if (!p) return;
+      r = await api("/api/choose_root", { path: p });
+    }
     if (r.cancelled) return;
     S.token++; if (S.bmp && S.bmp.close) S.bmp.close();
     S.stem = null; S.bmp = null; S.cur = -1; S.frames = []; S.polys = []; S.pre = []; S.ghosts = []; S.deleted = [];

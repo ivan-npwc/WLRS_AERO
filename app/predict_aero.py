@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-WLRS AERO: tiled walrus segmentation on the graphics card (DirectML) or the CPU, for Windows.
+WLRS AERO: tiled walrus segmentation on the CPU, for Windows.
 
 Runs with the program's own Python (<program>\\python, installed by the first start page of
-WLRS_AERO.bat) or any Python 3.8+ with numpy, opencv-python-headless and onnxruntime-directml
-(GPU or CPU, chosen by itself: see WalrusModel) or onnxruntime (CPU only).
+WLRS_AERO.bat) or any Python 3.8+ with numpy, opencv-python-headless and onnxruntime.
 
 INPUT                                   OUTPUT
   <ROOT>/                                 <ROOT>/
@@ -47,6 +46,9 @@ SKIP_DIRS = {"thumbs", "labels", "track", "crops", "check", "labeling"}   # labe
 HERE = os.path.dirname(os.path.abspath(__file__))           # ...\WLRS_AERO\app
 BASE = os.path.dirname(HERE)                                # ...\WLRS_AERO
 DEFAULT_MODEL = os.path.join(BASE, "models", "walrus_seg.onnx")
+if HERE not in sys.path:                                    # the embedded Python does not add it
+    sys.path.insert(0, HERE)
+import winfs  # noqa: E402
 
 
 def is_skip(d):
@@ -94,91 +96,23 @@ def read_image(path):
     return cv2.imdecode(data, cv2.IMREAD_COLOR)
 
 
-# ----------------------------------------------------------------------------- compute device
-def gpu_adapters():
-    """Hardware graphics adapters of this computer as [(index, name, video memory MB)], index in
-    DXGI order (= DirectML device_id). Software ones (Microsoft Basic Render Driver / WARP,
-    Basic Display Adapter without a vendor driver) are left out. Windows only, else []."""
-    if os.name != "nt":
-        return []
-    import ctypes
-    from ctypes import wintypes as wt
-
-    class GUID(ctypes.Structure):
-        _fields_ = [("a", ctypes.c_uint32), ("b", ctypes.c_uint16), ("c", ctypes.c_uint16), ("d", ctypes.c_ubyte * 8)]
-
-    class DESC1(ctypes.Structure):
-        _fields_ = [("Description", ctypes.c_wchar * 128), ("VendorId", wt.UINT), ("DeviceId", wt.UINT),
-                    ("SubSysId", wt.UINT), ("Revision", wt.UINT), ("DedicatedVideoMemory", ctypes.c_size_t),
-                    ("DedicatedSystemMemory", ctypes.c_size_t), ("SharedSystemMemory", ctypes.c_size_t),
-                    ("LuidLow", wt.DWORD), ("LuidHigh", wt.LONG), ("Flags", wt.UINT)]
-
-    def method(obj, idx, *argtypes):              # COM call through the object's vtable
-        vtbl = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
-        return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(vtbl[idx])
-
-    out = []
-    try:
-        iid = GUID(0x770aae78, 0xf26f, 0x4dba, (ctypes.c_ubyte * 8)(0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87))
-        fac = ctypes.c_void_p()                   # IDXGIFactory1
-        if ctypes.WinDLL("dxgi").CreateDXGIFactory1(ctypes.byref(iid), ctypes.byref(fac)) < 0:
-            return []
-        i = 0
-        while i < 16:
-            ad = ctypes.c_void_p()                # IDXGIFactory1::EnumAdapters1 = vtable 12
-            if method(fac, 12, wt.UINT, ctypes.POINTER(ctypes.c_void_p))(fac, i, ctypes.byref(ad)) < 0:
-                break                             # DXGI_ERROR_NOT_FOUND: no more adapters
-            d = DESC1()                           # IDXGIAdapter1::GetDesc1 = vtable 10
-            ok = method(ad, 10, ctypes.POINTER(DESC1))(ad, ctypes.byref(d)) >= 0
-            method(ad, 2)(ad)                     # Release
-            if ok and not d.Flags & 2 and d.VendorId != 0x1414:   # not software, not Microsoft
-                out.append((i, d.Description.strip(), int(d.DedicatedVideoMemory >> 20)))
-            i += 1
-        method(fac, 2)(fac)
-    except Exception:
-        pass
-    return out
-
-
-def _same_result(a, b):
-    """Do two runs of the model agree? (GPU check against the CPU.) The detection rows may come
-    in another order when scores are equal, so the dense protos are compared and the scores sorted."""
-    pa_, pb = [o for o in a if o.ndim == 4][0], [o for o in b if o.ndim == 4][0]
-    if pa_.shape != pb.shape or not np.isfinite(pa_).all():
-        return False
-    if np.abs(pa_ - pb).max() > 0.02 * max(1.0, float(np.abs(pb).max())):
-        return False
-    da, db = [o for o in a if o.ndim == 3][0][0], [o for o in b if o.ndim == 3][0][0]
-    if da.shape != db.shape or not np.isfinite(da).all():
-        return False
-    if da.shape[0] > da.shape[1]:                 # end-to-end (N, 6+32): score in column 4
-        sa, sb = np.sort(da[:, 4]), np.sort(db[:, 4])
-    else:                                         # standard (4+nc+32, N)
-        sa, sb = np.sort(da[4]), np.sort(db[4])
-    return float(np.abs(sa - sb).max()) < 0.02
-
-
 # ----------------------------------------------------------------------------- model
 class WalrusModel(object):
-    """The ONNX model on the fastest working device of this computer.
-
-    device "auto" (default; or env WLRS_DEVICE): every hardware graphics card (DirectML: NVIDIA,
-    AMD, Intel; needs the onnxruntime-directml package) is tried on a test tile. It is used only
-    if it gives the same result as the CPU and is clearly faster, else the CPU is used (no GPU,
-    a weak integrated GPU, a virtual machine / remote desktop, a broken driver, CPU-only package).
-    "gpu": the fastest working GPU even if not faster; "cpu": CPU only; "dml:N": graphics
-    adapter N without the check (worker processes get the choice of the main one, see spec()).
-    If the GPU fails later (driver reset...), the model goes on on the CPU."""
+    """The ONNX model on the CPU (ONNX Runtime). The graphics card is not used: its setup
+    (DirectML) did not work on every computer. device is accepted and ignored (old callers)."""
 
     def __init__(self, path, threads=0, device=None, log=None):
         import onnxruntime as ort
-        self.ort = ort
         self.path = path
         self.threads = int(threads) if threads else (os.cpu_count() or 4)
         self.log = log or (lambda m: None)
-        self.cpu = self._session(None)
-        self.sess = self.cpu
-        inp = self.cpu.get_inputs()[0]
+        so = ort.SessionOptions()
+        so.log_severity_level = 3
+        so.intra_op_num_threads = self.threads
+        so.inter_op_num_threads = 1
+        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        self.sess = ort.InferenceSession(path, sess_options=so, providers=["CPUExecutionProvider"])
+        inp = self.sess.get_inputs()[0]
         self.inp = inp.name
         self.size = int(inp.shape[2]) if isinstance(inp.shape[2], int) else 640
         meta_path = os.path.splitext(path)[0] + ".json"
@@ -188,111 +122,17 @@ class WalrusModel(object):
                 self.meta = json.load(f)
         self.device = "CPU (%d threads)" % self.threads
         self.note = ""
-        self.gpu_index = None                     # DirectML adapter in use (None: CPU)
-        self.gpu_mb = 0                           # its video memory
-        mode = (device or os.environ.get("WLRS_DEVICE") or "auto").strip().lower()
-        if mode == "cpu":
-            self.note = "CPU chosen by the user"
-        elif mode.startswith("dml:"):
-            self._use_gpu(int(mode[4:]))
-        else:
-            self._pick_gpu(force=(mode == "gpu"))
 
     def spec(self):
-        """The device for worker processes: "dml:<adapter>" while this model runs on a GPU, else "cpu"."""
-        return "cpu" if self.sess is self.cpu or self.gpu_index is None else "dml:%d" % self.gpu_index
-
-    def _use_gpu(self, idx):
-        ads = {i: (n, mb) for i, n, mb in gpu_adapters()}
-        name, mb = ads.get(idx, ("graphics adapter %d" % idx, 0))
-        try:
-            self.sess = self._session(idx)
-        except Exception as e:
-            self.note = "the GPU did not start: %s" % (str(e).strip().splitlines() or ["error"])[-1][:160]
-            self.log(self.note + ", using the CPU")
-            return
-        self.gpu_index, self.gpu_mb = idx, mb
-        self.device = "GPU (%s)" % name
-
-    def _session(self, dev):
-        ort = self.ort
-        so = ort.SessionOptions()
-        so.log_severity_level = 3                 # no warnings about nodes placed on the CPU
-        so.intra_op_num_threads = self.threads
-        so.inter_op_num_threads = 1
-        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        if dev is None:
-            return ort.InferenceSession(self.path, sess_options=so, providers=["CPUExecutionProvider"])
-        so.enable_mem_pattern = False             # both required by DirectML
-        so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        s = ort.InferenceSession(self.path, sess_options=so,
-                                 providers=[("DmlExecutionProvider", {"device_id": dev}), "CPUExecutionProvider"])
-        if s.get_providers()[0] != "DmlExecutionProvider":
-            raise RuntimeError("DirectML did not start")
-        return s
-
-    def _time(self, sess, x, n=5):
-        t = []
-        for _ in range(n):
-            t0 = time.perf_counter()
-            sess.run(None, {self.inp: x})
-            t.append(time.perf_counter() - t0)
-        return float(np.median(t))
-
-    def _pick_gpu(self, force=False):
-        if "DmlExecutionProvider" not in self.ort.get_available_providers():
-            self.note = "no GPU support in the installed components (CPU-only ONNX Runtime)"
-            return
-        ads = gpu_adapters()
-        if not ads:
-            self.note = "no graphics card with DirectX 12 found"
-            return
-        x = np.random.default_rng(0).random((1, 3, self.size, self.size), dtype=np.float32)
-        ref = self.cpu.run(None, {self.inp: x})
-        t_cpu = self._time(self.cpu, x)
-        best, why = None, []
-        for idx, name, mb in ads:
-            try:
-                s = self._session(idx)
-                out = s.run(None, {self.inp: x})  # first run also prepares the GPU (slow)
-                if not _same_result(out, ref):
-                    why.append("%s gives wrong results" % name)
-                    continue
-                t = self._time(s, x)
-            except Exception as e:                # driver too old, no DirectX 12, out of memory...
-                why.append("%s: %s" % (name, (str(e).strip().splitlines() or ["error"])[-1][:120]))
-                continue
-            self.log("   %s: %.0f ms per tile (CPU %.0f ms)" % (name, 1000 * t, 1000 * t_cpu))
-            if best is None or t < best[0]:
-                best = (t, s, name, idx, mb)
-        if best and (force or best[0] < 0.8 * t_cpu):
-            self.sess = best[1]
-            self.gpu_index, self.gpu_mb = best[3], best[4]
-            self.device = "GPU (%s)" % best[2]
-            self.note = "%.0f ms per tile, CPU %.0f ms" % (1000 * best[0], 1000 * t_cpu)
-        elif best:
-            self.note = "%s is not faster than the CPU (%.0f vs %.0f ms per tile)" % (
-                best[2], 1000 * best[0], 1000 * t_cpu)
-        else:
-            self.note = "; ".join(why) or "no usable GPU"
+        """The device for worker processes (always the CPU)."""
+        return "cpu"
 
     def run(self, rgb_square):
         x = np.ascontiguousarray(rgb_square.transpose(2, 0, 1)[None], dtype=np.float32) / 255.0
-        try:
-            outs = self.sess.run(None, {self.inp: x})
-        except Exception as e:
-            if self.sess is self.cpu:
-                raise
-            msg = (str(e).strip().splitlines() or ["error"])[-1][:160]
-            self.log("GPU failed (%s), going on with the CPU" % msg)
-            self.sess = self.cpu
-            self.device = "CPU (%d threads)" % self.threads
-            self.note = "the GPU failed: %s" % msg
-            outs = self.sess.run(None, {self.inp: x})
+        outs = self.sess.run(None, {self.inp: x})
         pred = [o for o in outs if o.ndim == 3][0][0]
         protos = [o for o in outs if o.ndim == 4][0][0]
         return pred, protos
-
 
 def nms(boxes, scores, thr):
     order = scores.argsort()[::-1]
@@ -791,7 +631,7 @@ def write_txt(path, dets, W, H, save_conf):
     tmp = path + ".part"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + ("\n" if lines else ""))
-    os.replace(tmp, path)  # a .txt exists only for fully processed frames
+    winfs.replace(tmp, path)  # a .txt exists only for fully processed frames
 
 
 # ----------------------------------------------------------------------------- one frame
@@ -824,12 +664,10 @@ def predict_file(model, img_path, out_path, tile, overlap, conf=0.35, iou=0.7, m
 
 
 # ----------------------------------------------------------------------------- several frames at once
-# The network is fast (on a GPU ~0.4 s per frame), but the masks of a frame are made on one
-# processor core (~2-3 s). So several frames are predicted at once in worker processes.
-# Measured on a 24-core laptop, RTX 5080: GPU 2.6 s/frame alone, 0.85 with 4 frames at once;
-# CPU only 5.1 s/frame alone, 2.8 with 6 at once. Peak memory per worker: ~1 GB (GPU), ~0.65 GB (CPU).
-WORKER_MB_GPU, WORKER_MB_CPU, RESERVE_MB = 1100, 750, 2000
-WORKER_VRAM_MB, RESERVE_VRAM_MB = 400, 800     # graphics memory: ~350 MB per worker measured
+# The masks of a frame are made on one processor core (~2-3 s), so several frames are
+# predicted at once in worker processes. Measured on a 24-core laptop: 5.1 s/frame alone,
+# 2.8 with 6 at once. Peak memory per worker: ~0.65 GB.
+WORKER_MB_CPU, RESERVE_MB = 750, 2000
 
 
 def free_ram_mb():
@@ -851,23 +689,16 @@ def free_ram_mb():
 
 def auto_workers(model, n_frames=10 ** 9):
     """How many frames to predict at once: env WLRS_WORKERS, else one per 4 processor threads
-    (at most 6), as many as the free memory and the graphics memory allow, never more than
-    the frames."""
+    (at most 6), as many as the free memory allows, never more than the frames."""
     try:
         n = int(os.environ.get("WLRS_WORKERS") or 0)
     except ValueError:
         n = 0
     if n <= 0:
-        gpu = model.spec() != "cpu"
         n = max(1, min(6, (os.cpu_count() or 4) // 4))
         free = free_ram_mb()
         if free is not None:
-            n = min(n, max(1, (free - RESERVE_MB) // (WORKER_MB_GPU if gpu else WORKER_MB_CPU)))
-        if gpu and model.gpu_mb:
-            if model.gpu_mb >= 1024:
-                n = min(n, max(1, (model.gpu_mb - RESERVE_VRAM_MB) // WORKER_VRAM_MB))
-            else:                                 # built-in graphics: shares the main memory
-                n = min(n, 2)
+            n = min(n, max(1, (free - RESERVE_MB) // WORKER_MB_CPU))
     return int(max(1, min(n, n_frames)))
 
 
@@ -917,7 +748,6 @@ def _pool_run(model, jobs, tile, overlap, opts, n, stop, log):
     ex = ProcessPoolExecutor(n, initializer=_worker_init, initargs=(model.path, spec, threads))
     pending = {}
     todo = iter(jobs)
-    warned = False
 
     def fill():        # one frame per worker in flight: Stop waits only for the frames being done
         while len(pending) < n and not stop():
@@ -932,11 +762,7 @@ def _pool_run(model, jobs, tile, overlap, opts, n, stop, log):
             fin, _ = wait(pending, return_when=FIRST_COMPLETED)
             for f in fin:
                 j = pending.pop(f)
-                r, sec, wspec, wnote = f.result()
-                if wspec != spec and not warned:  # this worker's GPU failed: it went on on the CPU
-                    warned = True
-                    log("a worker process went on with the CPU: %s" % wnote)
-                    model.note = (model.note + "; " if model.note else "") + "a worker went on with the CPU: " + wnote
+                r, sec, _, _ = f.result()
                 yield j[0], r, sec
             fill()
     finally:
@@ -948,7 +774,6 @@ def predict_many(model, jobs, tile, overlap, opts, workers=0, stop=None, log=pri
     Yields (key, result, seconds) as frames get ready (with several workers not in order);
     result is predict_file's dict, None for an unreadable image; seconds = time of that frame.
     workers: frames at once (0: auto_workers). One frame or one worker: in this process.
-    Worker processes use the device this model chose (no new GPU check).
     stop(): checked before a new frame starts; frames already started are finished.
     If a worker process dies (out of memory, a crash), the frames left are done with half as
     many workers, at last one by one in this process."""
@@ -985,7 +810,7 @@ def fmt_time(sec):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="WLRS AERO: walrus segmentation (tiled), on the graphics card or the CPU.")
+    ap = argparse.ArgumentParser(description="WLRS AERO: walrus segmentation (tiled), on the CPU.")
     ap.add_argument("root", help="folder with day folders (e.g. D:\\WLRS\\CompositionSurveys)")
     ap.add_argument("--days", nargs="*", help="only these day folders (default: all)")
     ap.add_argument("--model", default=DEFAULT_MODEL)
@@ -1008,9 +833,7 @@ def main():
     ap.add_argument("--redo", action="store_true", help="predict again even if the .txt exists")
     ap.add_argument("--limit", type=int, default=0, help="only the first N frames per day (for a test)")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (default all)")
-    ap.add_argument("--device", choices=["auto", "gpu", "cpu"], default=None,
-                    help="auto (default): the graphics card if it is faster than the CPU and gives the "
-                         "same result; gpu: the graphics card; cpu: the processor only")
+    ap.add_argument("--device", default=None, help=argparse.SUPPRESS)   # old option: always the CPU
     ap.add_argument("--workers", type=int, default=0,
                     help="frames predicted at once in separate processes (default: auto, one per 4 "
                          "processor threads, at most 6, as the free memory allows; env WLRS_WORKERS)")
@@ -1021,8 +844,7 @@ def main():
     if not os.path.exists(a.model):
         sys.exit("Model not found: %s" % a.model)
 
-    print(" checking the graphics card ...")
-    model = WalrusModel(a.model, a.threads, a.device, log=print)
+    model = WalrusModel(a.model, a.threads, log=print)
     try:
         tile, overlap = tile_params(model, a.tile, a.overlap)
     except ValueError:

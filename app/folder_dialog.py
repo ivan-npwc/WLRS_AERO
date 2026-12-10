@@ -20,6 +20,8 @@ import os
 import subprocess
 import threading
 
+import winfs
+
 HERE = os.path.dirname(os.path.abspath(__file__))                      # ...\WLRS_AERO\app
 SETTINGS = os.path.join(HERE, "settings.json")
 _lock = threading.Lock()          # one folder dialog at a time
@@ -117,7 +119,7 @@ def _save(**kv):
             tmp = SETTINGS + ".part"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(s, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, SETTINGS)
+            winfs.replace(tmp, SETTINGS)
         return True
     except OSError:
         return False

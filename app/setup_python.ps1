@@ -2,8 +2,8 @@
 # Started by the "Install components" button on the first start page (launcher.ps1).
 # Nothing is installed into Windows, no admin rights. Needs internet once:
 #   Python embeddable package (python.org) + numpy, opencv-python-headless,
-#   onnxruntime-directml (ONNX Runtime with GPU support for any DirectX 12 graphics card;
-#   falls back to the CPU by itself) and msvc-runtime (the Visual C++ DLLs ONNX Runtime needs,
+#   onnxruntime (ONNX Runtime, CPU only: the GPU package did not install on every computer)
+#   and msvc-runtime (the Visual C++ DLLs ONNX Runtime needs,
 #   put into the program folder: no Visual C++ Redistributable / admin rights needed) (PyPI).
 # After that the whole program folder can be copied to another computer as is.
 param([string]$LogFile = '')
@@ -11,6 +11,11 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+# a company proxy that asks for the Windows sign-in: give it (downloads by this script; pip uses
+# the proxy of the Windows settings by itself)
+try { [Net.WebRequest]::DefaultWebProxy.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials } catch { }
+$env:PYTHONUTF8 = '1'                       # pip's messages in UTF-8 (see launcher.ps1)
+$env:PYTHONIOENCODING = 'utf-8'
 
 $Version = '3.12.10'
 $Base = Split-Path $PSScriptRoot -Parent
@@ -41,22 +46,32 @@ function Test-Ok([string]$exe, [string[]]$a) {
 function Get-File([string]$url, [string]$out, [string]$what) {
     Log "    downloading $what ..."
     Invoke-WebRequest -UseBasicParsing $url -OutFile $out
-    Log ('    {0:N1} MB' -f ((Get-Item $out).Length / 1MB))
+    Log ('    {0:N1} MB' -f ((Get-Item -LiteralPath $out).Length / 1MB))
 }
 
 try {
     New-Item -ItemType Directory -Force $Tmp | Out-Null
     Log "Folder: $Py"
-    $fresh = -not (Test-Path $Exe)
+    if (-not [Environment]::Is64BitOperatingSystem) { throw 'this program needs 64-bit Windows (10 or 11)' }
+    if ($Py -match '\\OneDrive') {
+        Log '    NOTE: the program folder is inside OneDrive. If the installation fails, move the WLRS_AERO'
+        Log '    folder out of OneDrive (e.g. to C:\WLRS_AERO) and start it again.'
+    }
+    if ($Py.Length -gt 110) {
+        Log '    NOTE: the program folder path is long. If the installation fails, move the WLRS_AERO'
+        Log '    folder higher up (e.g. to C:\WLRS_AERO): Windows limits the length of file paths.'
+    }
+    $fresh = -not (Test-Path -LiteralPath $Exe)
 
     if ($fresh) {
         Log "1/3  Python $Version (python.org)"
         $zip = Join-Path $Tmp 'python.zip'
         Get-File "https://www.python.org/ftp/python/$Version/python-$Version-embed-amd64.zip" $zip 'Python'
-        Expand-Archive $zip -DestinationPath $Py -Force
+        Expand-Archive -LiteralPath $zip -DestinationPath $Py -Force
         # the embeddable package ignores site-packages until "import site" is enabled
-        $pth = Get-ChildItem $Py -Filter 'python*._pth' | Select-Object -First 1
-        (Get-Content $pth.FullName) -replace '^#\s*import site', 'import site' | Set-Content $pth.FullName -Encoding Ascii
+        $pth = Get-ChildItem -LiteralPath $Py -Filter 'python*._pth' | Select-Object -First 1
+        (Get-Content -LiteralPath $pth.FullName) -replace '^#\s*import site', 'import site' |
+            Set-Content -LiteralPath $pth.FullName -Encoding Ascii
         Log '    done'
     } else {
         Log '1/3  Python is already there'
@@ -72,23 +87,19 @@ try {
         Log '2/3  pip is already there'
     }
 
-    Log '3/3  numpy, OpenCV, ONNX Runtime with GPU support (PyPI), about 80 MB ...'
+    Log '3/3  numpy, OpenCV, ONNX Runtime (CPU) (PyPI), about 60 MB ...'
     $pipArgs = @('-m', 'pip', 'install', '--no-warn-script-location', '--disable-pip-version-check',
                  '--progress-bar', 'off', '-q', '--no-cache-dir', '--upgrade')
     if (-not $fresh) {
         $pipArgs += '--force-reinstall'                    # Python was there but did not work: repair
-        # onnxruntime (CPU only) and onnxruntime-directml are the same module: never both
+        # onnxruntime and the old GPU package onnxruntime-directml are the same module: never both
         Run $Exe @('-m', 'pip', 'uninstall', '-y', '-q', 'onnxruntime', 'onnxruntime-directml') | Out-Null
     }
-    if ((Run $Exe ($pipArgs + @('numpy', 'opencv-python-headless', 'onnxruntime-directml==1.24.4', 'msvc-runtime'))) -ne 0) {
-        Log '    the GPU version could not be installed, installing the CPU-only version ...'
-        Run $Exe @('-m', 'pip', 'uninstall', '-y', '-q', 'onnxruntime-directml') | Out-Null
-        if ((Run $Exe ($pipArgs + @('numpy', 'opencv-python-headless', 'onnxruntime', 'msvc-runtime'))) -ne 0) {
-            throw 'the packages could not be installed'
-        }
+    if ((Run $Exe ($pipArgs + @('numpy', 'opencv-python-headless', 'onnxruntime==1.24.4', 'msvc-runtime'))) -ne 0) {
+        throw 'the packages could not be installed'
     }
 
-    $code = Run $Exe @('-c', "import numpy, cv2, onnxruntime as o; print('numpy', numpy.__version__, '| OpenCV', cv2.__version__, '| ONNX Runtime', o.__version__, '| GPU support:', 'DmlExecutionProvider' in o.get_available_providers())")
+    $code = Run $Exe @('-c', "import numpy, cv2, onnxruntime as o; print('numpy', numpy.__version__, '| OpenCV', cv2.__version__, '| ONNX Runtime', o.__version__)")
     if ($code -ne 0) {
         Log ''
         Log 'The packages are installed but do not load. Click "Try again"; if it still fails,'

@@ -32,6 +32,7 @@ import predict_aero as pa  # noqa: E402
 import track_aero as ta  # noqa: E402
 import group_aero as ga  # noqa: E402
 import folder_dialog as fd  # noqa: E402
+import winfs  # noqa: E402
 
 ROOT = None
 MODEL_PATH = pa.DEFAULT_MODEL          # ...\WLRS_AERO\models\walrus_seg.onnx
@@ -53,7 +54,8 @@ def resolve(rel):
         return None
     full = os.path.realpath(os.path.join(ROOT, *parts))
     root = os.path.realpath(ROOT)
-    if full != root and not full.startswith(root + os.sep):
+    # a drive root (E:\) already ends with the separator
+    if full != root and not full.startswith(root if root.endswith(os.sep) else root + os.sep):
         return None
     return full
 
@@ -67,7 +69,7 @@ def set_root(path):
 
 
 def root_info():
-    return dict(root=ROOT, rootName=os.path.basename(os.path.normpath(ROOT)) or ROOT)
+    return dict(root=ROOT, rootName=os.path.basename(os.path.normpath(ROOT)) or ROOT, rootOk=os.path.isdir(ROOT))
 
 
 # ----------------------------------------------------------------------------- photo icons
@@ -104,7 +106,7 @@ def make_thumb(img, dst):
         tmp = "%s.%d.part" % (dst, threading.get_ident())
         with open(tmp, "wb") as f:
             f.write(b)
-        os.replace(tmp, dst)                  # never a half-written icon
+        winfs.replace(tmp, dst)               # never a half-written icon
     except OSError:
         pass                                  # read-only folder: only shown, not saved
     return b
@@ -161,7 +163,7 @@ class Job(object):
         self.lock = threading.Lock()
         self.model_lock = threading.Lock()
         self.model = None
-        self.device = ""                 # filled once the model is loaded (GPU check at start)
+        self.device = ""                 # filled once the model is loaded
         self.device_note = ""
         self.workers = 0                 # frames predicted at once by the running job
         self.id = 0
@@ -174,7 +176,7 @@ class Job(object):
             s = dict(self.state)
             s["finished"] = self.state["finished"][since:]
             s["nfinished"] = len(self.state["finished"])
-        m = self.model                   # the device can change (GPU failed -> CPU)
+        m = self.model                   # "CPU (n threads)"
         s["device"] = m.device if m else self.device
         s["deviceNote"] = m.note if m else self.device_note
         if s["running"] and self.workers > 1:
@@ -182,11 +184,10 @@ class Job(object):
         return s
 
     def load_model(self):
-        """Load the model once: chooses the GPU or the CPU (a few seconds)."""
+        """Load the model once (on the CPU)."""
         with self.model_lock:
             if self.model is None:
-                self.device = "checking the graphics card..."
-                print(" checking the graphics card ...")
+                self.device = "loading the model..."
                 try:
                     self.model = pa.WalrusModel(MODEL_PATH, log=print)
                 except Exception as e:
@@ -401,6 +402,8 @@ def collect(day, group, files, scope):
     Single / selected frames are always predicted again; group, day and all skip finished
     frames and then build the tracks."""
     if scope == "all":
+        if not os.path.isdir(ROOT):
+            raise ValueError("data folder not found: %s" % ROOT)
         items, groups = [], []
         for day_dir in pa.list_days(ROOT):
             d = os.path.basename(day_dir)
@@ -575,6 +578,8 @@ class Handler(BaseHTTPRequestHandler):
             # find the groups (photo series of one hover point) of one day or of all days
             try:
                 if body.get("scope") == "all":
+                    if not os.path.isdir(ROOT):
+                        raise ValueError("data folder not found: %s" % ROOT)
                     dirs, label = pa.list_days(ROOT), "all days"
                 else:
                     dirs, label = [day_dir_of(body.get("day"))], "day %s" % body.get("day")
@@ -591,16 +596,19 @@ class Handler(BaseHTTPRequestHandler):
             JOB.stop()
             return self._json({"ok": True})
         if u.path == "/api/choose_root":
-            # first item of the viewer's Day list: another data folder, by the Windows folder dialog
+            # first item of the viewer's Day list: another data folder, by the Windows folder dialog,
+            # or typed by the user when the dialog cannot be shown (body "path")
             if JOB.state["running"]:
                 return self._json({"error": "A prediction is running: wait for it to finish or press Stop."}, 409)
-            try:
-                p = fd.choose_folder(ROOT)
-            except Exception as e:
-                traceback.print_exc()
-                return self._json({"error": "Folder dialog: %s" % e}, 500)
+            p = str(body.get("path") or "").strip().strip('"')
             if not p:
-                return self._json({"ok": False, "cancelled": True})
+                try:
+                    p = fd.choose_folder(ROOT)
+                except Exception as e:
+                    traceback.print_exc()
+                    return self._json({"error": "Folder dialog: %s" % e, "dialogFailed": True}, 500)
+                if not p:
+                    return self._json({"ok": False, "cancelled": True})
             if not os.path.isdir(p):
                 return self._json({"error": "Folder not found: %s" % p}, 400)
             if JOB.state["running"]:
@@ -659,8 +667,8 @@ def main():
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
     ROOT = os.path.abspath(a.root or fd.load_root() or r"D:\WLRS\CompositionSurveys")
-    if not os.path.isdir(ROOT):
-        sys.exit("Folder not found: %s" % ROOT)
+    if not os.path.isdir(ROOT):     # e.g. the default on a new computer: the viewer asks for the folder
+        print(" Folder not found: %s\n Choose the data folder in the viewer: Day list -> Choose data folder..." % ROOT)
     if not os.path.exists(MODEL_PATH):
         sys.exit("Model not found: %s" % MODEL_PATH)
     srv = None
@@ -681,7 +689,7 @@ def main():
     print("=" * 70)
     if not a.no_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
-    # choose the GPU / CPU now, so the viewer can show it and the first prediction starts at once
+    # load the model now, so the first prediction starts at once
     threading.Thread(target=lambda: _quiet(JOB.load_model), daemon=True).start()
     try:
         srv.serve_forever()

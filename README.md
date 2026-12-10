@@ -12,7 +12,7 @@ to install the program's own Python into the program folder.
 What it does:
 
 - **Viewer** for survey days: photos, walrus masks, counts per photo, zoom and pan, photo icons.
-- **Predict**: walrus segmentation (outline + confidence of every walrus) on the graphics card or the processor,
+- **Predict**: walrus segmentation (outline + confidence of every walrus) on the processor,
   several photos at once.
 - **Groups**: splits a day into photo series taken while the drone hangs over one point.
 - **Walrus tracks**: the same walrus gets the same colour on every photo of its series.
@@ -34,7 +34,7 @@ What it does:
 2. [Requirements](#requirements)
 3. [Installation and first start](#installation-and-first-start)
 4. [Your survey data: what the program expects](#your-survey-data-what-the-program-expects)
-5. [Graphics card (GPU) or processor (CPU)](#graphics-card-gpu-or-processor-cpu)
+5. [Processor (CPU) only](#processor-cpu-only)
 6. [The viewer](#the-viewer)
 7. [Predict](#predict)
 8. [Groups: photo series from one point](#groups-photo-series-from-one-point)
@@ -92,10 +92,9 @@ Only `WLRS_AERO.bat` (and this guide) are at the top. You never need to open `ap
 - **Internet once**, for the first start: about 100 MB is downloaded, about 360 MB on disk.
 - **Disk:** the program needs about 0.4 GB. Predictions, tracks and icons are small text, JSON and JPEG
   files next to your photos.
-- **Memory:** each photo predicted at a time needs about 1 GB; the program predicts as many photos at once as
+- **Memory:** each photo predicted at a time needs about 0.75 GB; the program predicts as many photos at once as
   the free memory allows (see [Speed](#speed)).
-- **Graphics card: optional.** Any DirectX 12 card (NVIDIA, AMD or Intel) can make the prediction 2–3× faster;
-  without one the processor does the work.
+- **Graphics card: not used.** The prediction runs on the processor only.
 - No administrator rights, nothing is installed into Windows.
 
 ---
@@ -112,7 +111,8 @@ git clone <repository address> WLRS_AERO
 ```
 
 The folder may have any name and be anywhere (also on a network or USB drive); the program finds its files
-relative to itself.
+relative to itself. Best is a short path outside OneDrive (e.g. `C:\WLRS_AERO`): OneDrive may lock files while it
+syncs the ~360 MB of components, and Windows limits the length of file paths.
 
 > **ZIP from the internet:** before unpacking, right-click the ZIP → **Properties** → tick **Unblock** →
 > OK. Otherwise Windows may ask "Do you want to run this file?" every time you start a `.bat` file.
@@ -125,15 +125,14 @@ relative to itself.
 3. The program downloads and installs into the program folder (`python\`):
    - Python 3.12 (embeddable package, from python.org),
    - pip (from bootstrap.pypa.io),
-   - numpy, OpenCV (headless), ONNX Runtime with graphics card support (DirectML) and the Visual C++
+   - numpy, OpenCV (headless), ONNX Runtime (processor only) and the Visual C++
      runtime files ONNX Runtime needs (from pypi.org).
 
    About 100 MB, 1–2 minutes. The page shows the installation log.
 4. When it is done, the page switches to the viewer by itself.
 
 If the components are ever damaged (or the `python` folder is deleted), the first start page appears again
-and the same button repairs them. If ONNX Runtime with graphics card support cannot be installed, the
-processor-only version is installed instead.
+and the same button repairs them.
 
 ### 3. Next starts
 
@@ -144,8 +143,7 @@ You can close the browser tab and open the address again while the console windo
 ### 4. Copying to other computers
 
 After the first start the whole `WLRS_AERO` folder (with `python\`) can be copied to other Windows computers as
-it is: nothing has to be installed there and no internet is needed. On each computer the program decides by
-itself whether to use the graphics card.
+it is: nothing has to be installed there and no internet is needed.
 
 ### 5. Updating and removing
 
@@ -186,8 +184,9 @@ dialog. Pick the folder that holds the day folders. The program remembers it (`a
 next time; the labelling program uses the same folder. Hover over the Day list to see the current folder.
 Another folder cannot be chosen while a prediction runs.
 
-At the very first start the folder is `D:\WLRS\CompositionSurveys`; if it does not exist, start with the folder
-given once on the command line (it is then used until you choose another):
+At the very first start the folder is `D:\WLRS\CompositionSurveys`. If it does not exist (a new computer), the
+viewer still opens, says "Folder not found" and asks you to choose the data folder in the Day list. A folder can
+also be given once on the command line (it is then used until you choose another):
 
 ```
 WLRS_AERO.bat E:\path\to\surveys
@@ -195,21 +194,13 @@ WLRS_AERO.bat E:\path\to\surveys
 
 ---
 
-## Graphics card (GPU) or processor (CPU)
+## Processor (CPU) only
 
-When the program starts it tries every graphics card of the computer (NVIDIA, AMD or Intel, DirectX 12) on a
-test tile, and uses one only if it gives **the same result as the processor and is clearly faster**. Otherwise
-the processor is used: no graphics card, a weak built-in one, a virtual machine or remote desktop, an old
-driver. If the graphics card fails during a prediction, the work goes on on the processor.
+The prediction always runs on the processor (ONNX Runtime, CPU). The graphics card is not used: its setup
+(DirectML) failed on some computers. The viewer shows `Compute: CPU (n threads)` under **Predict**.
 
-The viewer shows the choice under **Predict**: `Compute: GPU (…)` or `Compute: CPU (…)`; hover over it to see
-why. The choice can be forced (`--device gpu|cpu` or the environment variable `WLRS_DEVICE=gpu|cpu`, see
-[Command line](#command-line)).
-
-A laptop should be plugged in: on battery the graphics card is much slower.
-
-A `WLRS_AERO` folder installed before graphics card support was added (before Dec 2026) predicts on the
-processor only. To add it: close the program, delete the `python` folder and start `WLRS_AERO.bat` again.
+A `WLRS_AERO` folder installed with graphics card support (`onnxruntime-directml`, Dec 2026) is repaired by
+itself: on the next start the first start page appears; click **Install components** (internet needed once).
 
 ---
 
@@ -628,14 +619,13 @@ the old ones.
 
 ## Speed
 
-One photo alone takes about 5 s on the processor and 2.5–3 s with a graphics card (the network part drops from
-about 2.3 s to 0.4 s; the masks and outlines of a photo are made on one processor core). So **several photos
+One photo alone takes about 5 s on the processor (the network part about 2.3 s; the masks and outlines of a
+photo are made on one processor core). So **several photos
 are predicted at once** in separate processes: one per 4 processor threads, at most 6, as many as the free
-memory (about 1 GB each) and graphics memory (about 0.4 GB each) allow. The viewer shows
+memory (about 0.75 GB each) allows. The viewer shows
 `Compute: … · 6 frames at once` while it runs. The results are identical to predicting one photo at a time.
 
-Measured on a 24-core laptop with an RTX 5080: 0.7–0.9 s per photo with the graphics card (6 at once), 2.8 s
-with the processor only; an archive of about 7,800 photos takes 1.5–2 hours instead of about 11.
+Measured on a 24-core laptop: 2.8 s per photo (6 at once).
 
 If a process runs out of memory or crashes, the rest goes on with fewer processes. `--workers N` (or the
 environment variable `WLRS_WORKERS=N`) sets the number by hand.
@@ -662,7 +652,6 @@ python\python.exe app\track_aero.py D:\WLRS\CompositionSurveys\20250916T2138AK_U
 | `--limit N` | only the first N photos per day (for a test) |
 | `--out NAME` | output subfolder inside each day (default `Predict`) |
 | `--conf 0.35` | lowest confidence saved |
-| `--device auto\|gpu\|cpu` | graphics card choice (also `WLRS_DEVICE`, also for the viewer) |
 | `--workers N` | photos predicted at once (default: automatic; also `WLRS_WORKERS`) |
 | `--threads N` | processor threads (default: all) |
 | `--coarse 2` | coarse pass tile factor (0 = fine pass only) |
@@ -694,10 +683,9 @@ to look at a survey on a computer where the program is not installed.
 
 ## Troubleshooting
 
-**The console window shows "Folder not found".** The data folder does not exist (e.g. the default
-`D:\WLRS\CompositionSurveys` on a new computer). Start once with your folder: open a command prompt in the
-program folder and run `WLRS_AERO.bat E:\path\to\surveys` (or drag the survey folder onto `WLRS_AERO.bat`).
-After that choose folders in the viewer.
+**The viewer says "Folder not found".** The data folder does not exist (e.g. the default
+`D:\WLRS\CompositionSurveys` on a new computer). Choose your folder in the Day list: **Choose data folder…**;
+it is remembered for the next starts.
 
 **The first start page says the installation failed.** Check the internet connection (or proxy) and click
 **Try again**. If the packages install but do not load, install the Microsoft Visual C++ Redistributable (x64,
@@ -706,17 +694,20 @@ After that choose folders in the viewer.
 **`Model not found`.** `models\walrus_seg.onnx` is missing: download the repository again (a Git client
 without LFS is fine: the model is a normal file).
 
-**Prediction uses the processor although there is a graphics card.** Hover over `Compute: CPU (…)` under
-Predict to see why (the card was slower, gave different results, or failed). Update the graphics driver, plug
-in a laptop, or force it with `WLRS_DEVICE=gpu`. A folder installed before Dec 2026 needs its `python` folder
-deleted once (see [Graphics card](#graphics-card-gpu-or-processor-cpu)).
-
 **The browser did not open.** Open the address shown in the console window (`http://127.0.0.1:8770/` or the
 next port) by hand.
 
 **"Choose data folder…" shows no dialog.** The Windows folder dialog is shown by Windows PowerShell, which
-every Windows has; if it does not appear in front, look for it in the taskbar. The console window shows the
-reason when it fails.
+every Windows has; if it does not appear in front, look for it in the taskbar. If it cannot be shown at all (e.g.
+blocked by company rules), the page asks you to type or paste the folder path instead.
+
+**The console window closes at once or says "running scripts is disabled".** Company rules (Group Policy) forbid
+PowerShell scripts on this computer; ask the IT department to allow `app\launcher.ps1` and
+`app\setup_python.ps1`.
+
+**Predictions or icons cannot be saved ("Access is denied").** Windows Security → Ransomware protection →
+**Controlled folder access** may protect the folder of your photos (often Documents / Desktop): allow
+`python\python.exe` of the program there, or keep the survey data in another folder.
 
 **No walrus tracks on a photo.** The day has no groups yet (predict it), the photo is in no group (taken while
 flying), or it is an overview photo of another zoom. The overlay says which.
@@ -746,6 +737,9 @@ not off; 2.5× hides them. A smaller value (2×) hides more, but may also hide t
   folder (and `labeling\` / `app\` where it imports from the other one).
 - **Servers** listen on `127.0.0.1` only and refuse POST requests from other origins.
 - **`.bat` files must stay ASCII-only** (cmd misreads UTF-8 text in batch files).
+- **Other Windows computers:** the launcher sets `PYTHONUTF8=1` (the server's output goes through a pipe, in the
+  ANSI code page otherwise: a non-Latin path would stop it); files are replaced with `app\winfs.py` (retries
+  while the antivirus, OneDrive or the server itself holds the old file for a moment).
 - **Hidden features.** Some older controls are not in the viewer for now (the "Individual walrus" panel with
   "Build tracks", the separate Frame / Selected / Group / Day / All days predict buttons, "Find groups"). Their
   code and server endpoints are kept in `viewer.html` (`#later`) and `wlrs_server.py`.

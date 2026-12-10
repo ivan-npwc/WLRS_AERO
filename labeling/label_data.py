@@ -19,6 +19,8 @@ import shutil
 import threading
 import time
 
+import winfs                         # app folder (on the path of both servers)
+
 LABEL_DIR = "Labeling"
 IMG_EXT = (".jpg", ".jpeg", ".png", ".tif", ".tiff")
 _lock = threading.Lock()
@@ -57,7 +59,7 @@ def save_state(root, st):
     tmp = p + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(st, f, indent=1, sort_keys=True)
-    os.replace(tmp, p)
+    winfs.replace(tmp, p)
 
 
 def set_done(root, stem, done):
@@ -118,7 +120,7 @@ def write_polys(path, polys):
         for p in polys:
             if len(p) >= 6:
                 f.write("0 " + " ".join("%.6f" % min(1.0, max(0.0, float(v))) for v in p) + "\n")
-    os.replace(tmp, path)
+    winfs.replace(tmp, path)
 
 
 # ----------------------------------------------------------------------------- frames
@@ -175,7 +177,7 @@ def add_frames(root, day, img_paths, pred_dir="Predict"):
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         tmp = dst + ".part"
         shutil.copyfile(img, tmp)
-        os.replace(tmp, dst)
+        winfs.replace(tmp, dst)
         pred = os.path.join(day_dir, pred_dir, ost + ".txt")
         if os.path.exists(pred):
             pdst = os.path.join(sub(root, "prelabels"), stem + ".txt")

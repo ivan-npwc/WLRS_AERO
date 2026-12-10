@@ -40,6 +40,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import predict_aero as pa  # noqa: E402
 import track_aero as ta  # noqa: E402
+import winfs  # noqa: E402
 
 GROUPS_FILE = "Groups.json"
 MAX_PAUSE_S = 30.0       # a longer pause between two photos starts a new group
@@ -417,7 +418,7 @@ def group_day(day_dir, log=None, progress=None, stop=None, threads=8, save=True)
         tmp = os.path.join(day_dir, GROUPS_FILE + ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(out, f, ensure_ascii=False)
-        os.replace(tmp, os.path.join(day_dir, GROUPS_FILE))
+        winfs.replace(tmp, os.path.join(day_dir, GROUPS_FILE))
     log("groups %s: %d photos -> %d groups at %d points (%s); not in a group: %d (%d flying/low), %.0fs" % (
         os.path.basename(day_dir), n, len(groups), len(pnum),
         ", ".join("%s %d%s" % (g["name"], g["series"], " +%d" % g["overview"] if g["overview"] else "")
