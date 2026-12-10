@@ -54,6 +54,12 @@
   .btns5 button { padding: 5px 2px; font-size: 12px; }
   .bar { height: 5px; background: #262b33; border-radius: 3px; overflow: hidden; margin-top: 7px; }
   .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  ol.steps { list-style: none; margin: 5px 0; padding: 0; }
+  ol.steps li { margin: 2px 0; color: var(--muted); }
+  ol.steps li span { display: inline-block; width: 1.1em; text-align: center; }
+  ol.steps li.done { color: #7ee787; } ol.steps li.now { color: var(--fg, #e6edf3); font-weight: 600; }
+  ol.steps li.fail { color: #ff7b72; }
+  #conNote { font-size: 11px; color: var(--muted); margin-top: 6px; }
   #pText { font-size: 12px; display: block; margin-top: 4px; }
   #pDev { font-size: 11px; color: var(--muted); margin: -2px 0 6px; cursor: help; }
   #pDev b { color: var(--fg, #e6edf3); font-weight: 600; }
@@ -115,7 +121,7 @@
   <div class="block">
     <div class="grid2">
       <select id="selDay" disabled title="Day"><option>—</option></select>
-      <select id="selGroup" disabled title="Group: photo series from one point (empty while the day has no groups; they are found after Predict)"></select>
+      <select id="selGroup" disabled title="Group: photo series from one point (empty while the day has no groups: press Find groups)"></select>
     </div>
     <div class="stat hidden">Frames <b id="stImgs">0</b> · walruses in day <b id="stTotal">—</b></div>
   </div>
@@ -155,14 +161,19 @@
   <div class="block hidden" id="predBox">
     <div id="pDev" class="hidden"></div>
     <div class="acts">
-      <button id="pPred" class="primary" disabled title="Predict the photos selected in the list (Ctrl+click, Shift+click, Ctrl+A = all, Esc = none), or else the photo on screen; then the day is split into groups again">Predict</button>
+      <button id="pPred" class="primary" disabled title="Predict the photos selected in the list (Ctrl+click, Shift+click, Ctrl+A = all, Esc = none), or else the photo on screen. Only the prediction: groups and tracks have their own buttons.">Predict</button>
       <button id="toLab" title="Copy the photos selected in the list (or else the photo on screen) with their prediction to the labelling folder; correct the outlines there with labeling\WLRS_LABEL.bat">To labelling</button>
+    </div>
+    <div class="acts" style="margin-top:6px">
+      <button id="bGroups" title="Split the photos of this day into groups: the series the drone took hanging over one point (GPS, comparing the photos, predicted masks). Predict the day first: series without walruses are left out only where the photos are predicted. About 1 minute per 1000 photos. Saved to Groups.json of the day; the photos are not moved.">Find groups</button>
+      <button id="bTracks" title="Build the walrus tracks of all groups of this day (the same walrus on the photos of its group gets one number and colour). Needs the groups (Find groups) and the predictions.">Build tracks</button>
     </div>
     <div id="pProg" class="hidden">
       <div class="bar"><i id="pBar"></i></div>
       <div id="pText"></div>
       <button id="pStop">Stop</button>
     </div>
+    <div id="conNote">Every step is also written in the black console window: keep it open while you work.</div>
   </div>
   <!-- Not in the interface for now (kept for later): walrus tracks, the old Predict buttons,
        Find groups, To labelling. Their code and server endpoints still work. -->
@@ -406,7 +417,6 @@ async function chooseRoot() {
   finally { sel.disabled = false; }
   if (!j.ok) return;                                       // cancelled
   S.server.root = j.root; S.server.rootName = j.rootName;
-  S.trTried.clear();
   await openRoot(new HDir("", j.rootName));
 }
 
@@ -760,7 +770,6 @@ async function select(i, first) {
   S.zoomToTrack = false;
   updateTrackBox(T);
   draw();
-  ensureTracks();
   // prefetch neighbours in the visible (filtered) order
   const pos = S.shown.indexOf(i);
   for (const d of [1, -1]) { const j = S.shown[pos + d]; if (j != null) { loadBitmap(j); loadPolys(j); } }
@@ -1056,14 +1065,14 @@ function trackNote() {
   if (!S.disp.tracks || !S.items[S.cur]) return "";
   const st = S.frameTr ? S.frameTr.state : "nopred", T = S.frameTr && S.frameTr.T;
   const g = S.items[S.cur].group;
-  const building = P.busy && P.label && P.label.startsWith("tracks ") && P.label.endsWith("/ " + g);
+  const building = P.busy && P.label && P.label.startsWith("Build tracks");
   const t = st === "ok" ? fmtN(T.nMulti) + " walruses tracked on 2+ photos of " + esc(g) + " · click one to follow it"
-    : st === "nopred" ? "" : st === "nogroups" ? "no groups yet: walruses are tracked within a group (Predict finds them)"
+    : st === "nopred" ? "" : st === "nogroups" ? "no groups yet: walruses are tracked within a group (press Find groups)"
     : st === "nogroup" ? "photo in no group: no tracks" : st === "overview" ? "overview photo (other zoom): no tracks"
     : building ? "building the tracks of " + esc(g) + "…"
     : !S.server ? "no tracks for " + esc(g) + " (they are built by WLRS_AERO.bat)"
     : (st === "stale" ? "tracks of " + esc(g) + " are out of date" : "no tracks for " + esc(g) + " yet") +
-      (P.busy ? ": built after the running job" : "");
+      " (press Build tracks)";
   return t ? "<br><span style='color:#8b939e'>Tracks: " + t + "</span>" : "";
 }
 function draw() {
@@ -1198,7 +1207,6 @@ function follow(hit) {
   // no track for it: followed by its place; the tracks of its group are built meanwhile (server)
   setTrackState(null);
   S.pin = { group: it.group, box: hit.box }; S.pinPoly = hit;
-  ensureTracks(true);
   updateTrackBox(); draw();
 }
 // right click on a walrus: it is followed (white outline) and its sex-age status is asked
@@ -1253,23 +1261,9 @@ $("sizeRange").onchange = () => $("confRange").onchange();   // the counts follo
 function setTracksOn(on) {                        // the followed walrus stays followed
   S.disp.tracks = on; setDisp(true);
   if (on) $("viewBox").open = true;               // the walrus list is there (T key with Display closed)
-  fillTrackList(); draw(); ensureTracks();
+  fillTrackList(); draw();
 }
 $("chkTracks").onchange = e => setTracksOn(e.target.checked);
-// walrus tracks on (or a walrus clicked: force): the group on screen gets its tracks built when it
-// has none or they are out of date (one job at a time; once per group until its predictions change)
-S.trTried = new Set();
-function ensureTracks(force) {
-  if (!(S.disp.tracks || force) || !S.server || P.busy || !S.dayName) return;
-  const it = S.items[S.cur], st = S.frameTr && S.frameTr.state;
-  if (!it || !it.group || !(st === "none" || st === "stale")) return;
-  const key = S.dayName + "/" + it.group;
-  if (S.trTried.has(key)) return;
-  S.trTried.add(key);
-  P.busy = true;                                   // until the status says otherwise
-  fetch("/api/track", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ day: S.dayName, group: it.group }) }).catch(() => {}).finally(pollStatus);
-}
 function setConf(c) { S.conf = c; $("confRange").value = c; $("confVal").textContent = c.toFixed(2); }
 $("confRange").oninput = e => { setConf(+e.target.value); draw(); };
 $("confRange").onchange = () => {
@@ -1354,8 +1348,41 @@ function showDevice(dev, note) {
   el.innerHTML = "Compute: <b>" + esc(dev) + "</b>";
   el.title = tip;
 }
-async function pollStatus() {
-  clearTimeout(P.timer);
+// the running / last job, step by step: what is done (✓), what runs now (▶), what is still to come (·)
+function jobHtml(s, busy) {
+  const steps = s.steps || [], k = s.step || 0, failed = !busy && (s.error || s.stopped);
+  const unit = x => /^Predict/.test(x) ? "photos" : /^Find groups/.test(x) ? "photos read" : "groups";
+  const sp = s.stepTotal ? s.stepDone / s.stepTotal : null;
+  $("pBar").style.width = (!busy ? 100 : sp != null ? 100 * sp : s.total ? 100 * s.done / s.total : 0) + "%";
+  $("pBar").style.background = s.error ? "#ff7b72" : "";
+  let t = "<b>" + (busy ? "Running: " : s.error ? "Error: " : s.stopped ? "Stopped: " : "Done: ") + esc(s.label) + "</b>" +
+    (s.elapsed != null ? " · " + fmtT(s.elapsed) : "");
+  if (steps.length) {
+    t += "<ol class='steps'>";
+    steps.forEach((x, i) => {
+      const n = i + 1;
+      const st = n < k ? "done" : n === k ? (busy ? "now" : failed ? "fail" : "done") : (busy ? "todo" : "skip");
+      const mark = { done: "✓", now: "▶", fail: "✗", todo: "·", skip: "–" }[st];
+      let line = "<li class='" + st + "'><span>" + mark + "</span> " + (steps.length > 1 ? n + ". " : "") + esc(x);
+      if (st === "now" && s.stepTotal) line += " — " + fmtN(s.stepDone) + " of " + fmtN(s.stepTotal) + " " + unit(x);
+      if (st === "skip") line += " (not done)";
+      t += line + "</li>";
+    });
+    t += "</ol>";
+  }
+  const res = [];
+  if (s.total && s.kind !== "groups") res.push(fmtN(s.done) + " of " + fmtN(s.total) + " photos predicted" +
+    (s.skipped ? " (" + fmtN(s.skipped) + " already predicted, kept)" : "") + " · walruses found now " + fmtN(s.walruses));
+  if (s.groups != null) res.push("groups found: " + fmtN(s.groups));
+  if (s.tracks) res.push("tracks built for " + fmtN(s.tracks) + " group" + (s.tracks === 1 ? "" : "s"));
+  if (res.length) t += res.join("<br>");
+  if (busy && s.eta != null) t += "<br>about " + fmtT(s.eta) + " left";
+  if (busy && s.current) t += "<span class='cur'>" + esc(s.current) + "</span>";
+  if (s.error) t += "<br><span style='color:#ff7b72'>" + esc(s.error) + "</span><br>" +
+    "<span style='color:#ff7b72'>Please send a screenshot of this page and of the black console window.</span>";
+  return t;
+}
+async function pollStatus() {  clearTimeout(P.timer);
   let s;
   try { s = await (await fetch("/api/status?since=" + P.since)).json(); }
   catch { P.timer = setTimeout(pollStatus, 3000); return; }
@@ -1368,33 +1395,19 @@ async function pollStatus() {
   if (s.finished.length) await applyFinished(s.finished).catch(console.error);
   const busy = P.busy = s.running;
   P.label = s.label || "";
-  if (S.disp.tracks) { draw(); if (!busy) ensureTracks(); }     // overlay: tracks being built / built
-  $("pProg").classList.toggle("hidden", !(busy || s.error));   // progress only while it runs (or an error)
-  for (const b of ["pCur", "pGroup", "pDay", "pAll", "gDay", "gAll"]) $(b).disabled = busy;
+  if (S.disp.tracks) draw();                                    // overlay: tracks being built / built
+  $("pProg").classList.toggle("hidden", !s.id);                // the last job stays on screen: what was done
+  for (const b of ["pCur", "pGroup", "pDay", "pAll", "gDay", "gAll", "bGroups", "bTracks"]) $(b).disabled = busy;
   updatePredBtn();
   $("pSel").disabled = busy || S.multi.size === 0;
   $("trBuild").disabled = busy;
   $("pStop").classList.toggle("hidden", !busy);
-  if (s.id) {
-    $("pBar").style.width = (s.total ? 100 * s.done / s.total : busy ? 0 : 100) + "%";
-    const head = (busy ? "Running: " : s.error ? "Error: " : s.stopped ? "Stopped: " : "Done: ") + esc(s.label);
-    let t = head;
-    if (s.total) t += "<br>" + fmtN(s.done) + " of " + fmtN(s.total) + " frames" +
-      (s.skipped ? " (" + fmtN(s.skipped) + " were ready)" : "") +
-      (s.kind === "groups" ? (s.groups != null ? " · groups " + fmtN(s.groups) : "")
-        : " · walruses " + fmtN(s.walruses) + (s.groups != null ? " · groups " + fmtN(s.groups) : ""));
-    if (busy && s.eta != null) t += " · ~" + fmtT(s.eta) + " left";
-    if (s.error) t += "<br><span style='color:#ff7b72'>" + esc(s.error) + "</span>";
-    if (busy && s.current) t += "<span class='cur'>" + esc(s.current) + "</span>";
-    $("pText").innerHTML = t;
-  }
-  P.timer = setTimeout(pollStatus, busy ? 1000 : 5000);
+  if (s.id) $("pText").innerHTML = jobHtml(s, busy);  P.timer = setTimeout(pollStatus, busy ? 1000 : 5000);
 }
 // new .txt / track files appeared: refresh counts, list, masks and tracks on screen
 async function applyFinished(fin) {
   const mine = fin.filter(f => f.day === S.dayName);
   if (!mine.length || !S.day) return;
-  if (mine.some(f => f.stem != null || f.groups != null)) S.trTried.clear();   // tracks may be built again
   if (mine.some(f => f.groups != null)) {            // new Groups.json: rebuild the list, stay on the photo
     const it = S.items[S.cur], rel = it ? relPath(it) : null;
     S.groupKeep = S.groupSel;                        // and in the same group, if it is still there
@@ -1458,7 +1471,7 @@ $("pDay").onclick = () => startPredict("day");
 $("pAll").onclick = () => startPredict("all");
 $("trBuild").onclick = () => { const it = S.items[S.cur]; if (it) post("/api/track", { day: S.dayName, group: it.group }); };
 $("pStop").onclick = () => fetch("/api/stop", { method: "POST" }).then(pollStatus);
-// the one Predict button: the selected photos (or the photo on screen), then the day is grouped again
+// the Predict button: the selected photos (or the photo on screen); groups and tracks have their own buttons
 async function predictSelected() {
   if (!S.server || !S.dayName || P.busy) return;
   const idx = predTargets();
@@ -1466,12 +1479,21 @@ async function predictSelected() {
   if (idx.length > 1) {
     const done = idx.filter(i => S.items[i].count >= 0).length;
     if (!confirm("Predict " + fmtN(idx.length) + " photos of " + S.dayName + "?" +
-        (done ? "\n\n" + fmtN(done) + " of them are already predicted: they are predicted again." : "") +
-        "\n\nThen the photos of the day are split into groups again.")) return;
+        (done ? "\n\n" + fmtN(done) + " of them are already predicted: they are predicted again." : ""))) return;
   }
-  await post("/api/predict", { day: S.dayName, scope: "frames", files: idx.map(i => relPath(S.items[i])), regroup: true });
+  await post("/api/predict", { day: S.dayName, scope: "frames", files: idx.map(i => relPath(S.items[i])) });
 }
 $("pPred").onclick = predictSelected;
+$("bGroups").onclick = () => {
+  if (!S.server || !S.dayName || P.busy) return;
+  if (!confirm("Find the groups (photo series from one point) of the day " + S.dayName + "?\n\n" +
+      "All " + fmtN(S.items.length) + " photos of the day are read: about 1 minute per 1000 photos.")) return;
+  post("/api/groups", { day: S.dayName, scope: "day", tracks: false });
+};
+$("bTracks").onclick = () => {
+  if (!S.server || !S.dayName || P.busy) return;
+  post("/api/track", { day: S.dayName, scope: "day" });
+};
 // find the groups (photo series from one hover point) of this day / all days, then build their tracks
 async function findGroups(scope) {
   if (!S.server || !S.dayName) return;

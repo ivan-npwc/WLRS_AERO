@@ -39,6 +39,7 @@ MODEL_PATH = pa.DEFAULT_MODEL          # ...\WLRS_AERO\models\walrus_seg.onnx
 OUT_DIR = "Predict"
 TRACK_DIR = "Track"
 VIEW_CONF = 0.5                        # default of the viewer's confidence slider
+SMALL_JOB = 3                          # Predict of this many photos or fewer: no new groups, no tracks
 
 
 # ----------------------------------------------------------------------------- paths
@@ -176,6 +177,8 @@ class Job(object):
             s = dict(self.state)
             s["finished"] = self.state["finished"][since:]
             s["nfinished"] = len(self.state["finished"])
+        if s.get("started"):
+            s["elapsed"] = (s.get("ended") or time.time()) - s["started"]
         m = self.model                   # "CPU (n threads)"
         s["device"] = m.device if m else self.device
         s["deviceNote"] = m.note if m else self.device_note
@@ -196,9 +199,18 @@ class Job(object):
                 print(" compute: %s%s" % (self.model.device, "  (%s)" % self.model.note if self.model.note else ""))
             return self.model
 
-    def start(self, label, items, redo, groups, force_track=False, regroup=None):
+    def start(self, label, items, redo, groups, force_track=False, regroup=None, small=False):
         """items: [(day_name, img_path, out_path)]; groups: [(day_name, day_dir, group)] to track;
-        regroup: [(day_name, day_dir)] split into groups again after the predictions."""
+        regroup: [(day_name, day_dir)] split into groups again after the predictions, then the walrus
+        tracks of the groups with predicted photos are built; small: a prediction of a few photos only
+        (no groups, no tracks: the viewer says so)."""
+        regroup = regroup or []
+        steps = []                                # what the job will do, shown in the viewer and the console
+        if items:
+            steps.append("Predict %d photo%s" % (len(items), "" if len(items) == 1 else "s"))
+        steps += ["Find groups (photo series from one point): day %s" % d for d, _ in regroup]
+        if regroup or groups:
+            steps.append("Build walrus tracks")
         with self.lock:
             if self.state["running"]:
                 return False
@@ -206,8 +218,9 @@ class Job(object):
             self.stop_flag = False
             self.state = dict(running=True, id=self.id, label=label, total=len(items), done=0, skipped=0,
                               walruses=0, current="", started=time.time(), eta=None, error="",
-                              stopped=False, finished=[])
-        threading.Thread(target=self._run, args=(items, redo, groups, force_track, regroup or []),
+                              stopped=False, finished=[], steps=steps, step=0, stepText="",
+                              stepDone=0, stepTotal=0, small=bool(small))
+        threading.Thread(target=self._run, args=(items, redo, groups, force_track, regroup),
                          daemon=True).start()
         return True
 
@@ -215,26 +228,41 @@ class Job(object):
         with self.lock:
             self.state.update(kw)
 
+    def _step(self, text=None, done=0, total=0):
+        """Next step of the job (text None: the same step, only its progress)."""
+        with self.lock:
+            if text is not None:
+                self.state["step"] = min(self.state["step"] + 1, max(1, len(self.state.get("steps") or [])))
+                self.state["stepText"] = text
+                n = len(self.state.get("steps") or [])
+                print("\n-- Step %d of %d: %s" % (self.state["step"], n, text), flush=True)
+            self.state["stepDone"], self.state["stepTotal"] = done, total
+
     def _run(self, items, redo, groups, force_track, regroup=()):
         keep_awake(True)
+        t_job = time.time()
+        print("\n== %s" % self.state["label"])
         try:
-            todo =[it for it in items if redo or not os.path.exists(it[2])]
+            todo = [it for it in items if redo or not os.path.exists(it[2])]
             if len(todo) < len(items):
                 self._set(done=len(items) - len(todo), skipped=len(items) - len(todo))
+            if items:
+                self._step(self.state["steps"][0], len(items) - len(todo), len(items))
             if todo and self.model is None:
-                self._set(current="loading the model...")
+                self._set(current="loading the model (a few seconds)...")
+                print("   loading the model ...")
                 self.load_model()
             t0 = time.time()
-            if items:
-                print("\n== %s: %d frames (%d to predict)" % (self.state["label"], len(items), len(todo)))
             if todo:
                 # several frames at once in worker processes (see predict_aero.predict_many)
                 tile, overlap = pa.tile_params(self.model)
                 n = pa.auto_workers(self.model, len(todo))
                 self.workers = n
                 if n > 1:
-                    print("   %d frames at once" % n)
+                    print("   %d photos at once (separate processes)" % n)
                     self._set(current="starting %d worker processes..." % n)
+                else:
+                    self._set(current="predicting %s" % os.path.basename(todo[0][1]))
                 day_of = {out: day for day, img, out in todo}
                 k = 0
                 for out, r, sec in pa.predict_many(self.model, [(out, img, out) for day, img, out in todo],
@@ -244,36 +272,59 @@ class Job(object):
                     day, stem = day_of[out], os.path.basename(out)[:-4]
                     with self.lock:
                         self.state["done"] += 1
-                        self.state["current"] = "%s/%s" % (day, stem) + (" (last ready)" if n > 1 else "")
+                        self.state["stepDone"] = self.state["done"]
+                        self.state["current"] = "ready: %s/%s" % (day, stem)
                         if r is not None:
                             self.state["walruses"] += r["n"]
                             self.state["finished"].append(dict(day=day, stem=stem, n=r["n"]))
                         self.state["eta"] = (time.time() - t0) / k * (len(todo) - k)
                     print("   [%d/%d] %s/%s  walruses %s  %.1fs" % (k, len(todo), day, stem,
-                                                               "?" if r is None else r["n"], sec))
+                                                               "?" if r is None else r["n"], sec), flush=True)
                 self.workers = 0
                 if k < len(todo) and self.stop_flag:
                     self._set(stopped=True)
                     print("   stopped")
+            self._set(eta=None)
             # the predicted days split into groups again (the walruses decide which series are groups)
             for day, day_dir in regroup:
                 if self.stop_flag:
                     break
-                self._set(current="finding groups %s" % day, eta=None)
-                r = ga.group_day(day_dir, log=lambda m: print("   " + m), stop=lambda: self.stop_flag)
+                self._step("Find groups (photo series from one point): day %s" % day)
+                self._set(current="reading the GPS and comparing the photos of the day...")
+                t1 = time.time()
+
+                def progress(k, total, t1=t1):
+                    self._step(None, k, total)
+                    if k:
+                        self._set(eta=(time.time() - t1) / k * (total - k))
+
+                r = ga.group_day(day_dir, log=lambda m: print("   " + m), progress=progress,
+                                 stop=lambda: self.stop_flag)
+                self._set(eta=None)
                 if r is not None:
                     with self.lock:
                         self.state["groups"] = self.state.get("groups", 0) + len(r["groups"])
                         self.state["finished"].append(dict(day=day, groups=len(r["groups"])))
+                    # the walrus tracks of the groups that hold a predicted photo
+                    mine = {os.path.normcase(img) for d, img, _ in items if d == day}
+                    for g, paths in ga.day_groups(day_dir, series_only=True).items():
+                        if g and any(os.path.normcase(p) in mine for p in paths):
+                            groups = list(groups) + [(day, day_dir, g)]
             # tracks of the touched groups (a day not grouped yet is grouped first)
-            self._track(groups, force_track)
+            if (groups or regroup) and not self.stop_flag:
+                self._step("Build walrus tracks")
+                self._track(groups, force_track)
         except Exception as e:  # report to the viewer
             traceback.print_exc()
             self._set(error="%s: %s" % (type(e).__name__, e))
+            print("\n!! ERROR: %s: %s\n!! Send a screenshot of this window and of the viewer." % (type(e).__name__, e))
         finally:
             keep_awake(False)
             self.workers = 0
-            self._set(running=False, current="")
+            self._set(running=False, current="", eta=None, ended=time.time())
+            s = self.state
+            print("== %s in %s: %s" % ("stopped" if s.get("stopped") else "error" if s.get("error") else "done",
+                                       fmt_sec(time.time() - t_job), s["label"]), flush=True)
 
     def stop(self):
         self.stop_flag = True
@@ -283,41 +334,53 @@ class Job(object):
         them. groups: [(day, day_dir, group)] touched by the job; a day without Groups.json is
         grouped first and then all its predicted groups get tracks."""
         say = lambda m: print("   " + m)  # noqa: E731
-        todo, new_days = [], set()
+        todo, new_days, seen = [], set(), set()
         for day, day_dir, g in groups:
             if self.stop_flag:
                 break
-            if day_dir in new_days:
+            if day_dir in new_days or (day_dir, g) in seen:
                 continue
+            seen.add((day_dir, g))
             if ga.load_groups(day_dir) is None:
-                self._set(current="finding groups %s" % day, eta=None)
-                r = ga.group_day(day_dir, log=say, stop=lambda: self.stop_flag)
+                self._set(current="day %s has no groups yet: finding them first..." % day)
+                r = ga.group_day(day_dir, log=say, progress=lambda k, n: self._step(None, k, n),
+                                 stop=lambda: self.stop_flag)
                 if r is None:
                     continue
                 new_days.add(day_dir)
                 with self.lock:
+                    self.state["groups"] = self.state.get("groups", 0) + len(r["groups"])
                     self.state["finished"].append(dict(day=day, groups=len(r["groups"])))
                 todo += [(day, day_dir, x, True) for x in day_group_names(day_dir)]
             else:
                 todo.append((day, day_dir, g, force))
-        for day, day_dir, g, f in todo:
+        todo = [(day, day_dir, g, track_paths(day_dir, g), f) for day, day_dir, g, f in todo]
+        todo = [x for x in todo if x[3] and has_pred(x[1], x[3]) and (x[4] or tracks_stale(x[1], x[2], x[3]))]
+        if not todo:
+            self._set(current="nothing to build: the photos are in no group, or the tracks are up to date")
+            print("   nothing to build: the photos are in no group, or the tracks are up to date")
+        for k, (day, day_dir, g, paths, f) in enumerate(todo):
             if self.stop_flag:
                 break
-            paths = track_paths(day_dir, g)
-            if not paths or not has_pred(day_dir, paths) or not (f or tracks_stale(day_dir, g, paths)):
-                continue
-            self._set(current="tracking %s / group %s (%d frames)" % (day, g, len(paths)), eta=None)
+            self._step(None, k, len(todo))
+            self._set(current="group %s of day %s (%d photos)" % (g, day, len(paths)))
             res = ta.track_day_group(day_dir, g, paths, pred_dir=OUT_DIR, out_dir=TRACK_DIR, log=say)
             if res is not None:
                 with self.lock:
                     self.state["finished"].append(dict(day=day, track=g, n=len(res["tracks"])))
+                    self.state["tracks"] = self.state.get("tracks", 0) + 1
+        self._step(None, len(todo), len(todo))
         if self.stop_flag:
             self._set(stopped=True)
-
     # --- find groups (group_aero): no model needed
-    def start_groups(self, label, days):
+    def start_groups(self, label, days, tracks=True):
         """days: [(day_name, day_dir, n_photos)]. Finds the groups of each day (Groups.json),
-        then builds the walrus tracks of the new groups."""
+        then (tracks) builds the walrus tracks of the new groups."""
+        steps = []
+        for d, _, _ in days:
+            steps.append("Find groups (photo series from one point): day %s" % d)
+            if tracks:
+                steps.append("Build walrus tracks: day %s" % d)
         with self.lock:
             if self.state["running"]:
                 return False
@@ -325,51 +388,59 @@ class Job(object):
             self.stop_flag = False
             self.state = dict(running=True, id=self.id, label=label, total=sum(n for _, _, n in days), done=0,
                               skipped=0, walruses=0, current="", started=time.time(), eta=None, error="",
-                              stopped=False, finished=[], kind="groups", groups=0)
-        threading.Thread(target=self._run_groups, args=(days,), daemon=True).start()
+                              stopped=False, finished=[], kind="groups", groups=0, steps=steps, step=0,
+                              stepText="", stepDone=0, stepTotal=0, small=False)
+        threading.Thread(target=self._run_groups, args=(days, tracks), daemon=True).start()
         return True
 
-    def _run_groups(self, days):
+    def _run_groups(self, days, tracks=True):
         keep_awake(True)
+        t_job = time.time()
         say = lambda m: print("   " + m)  # noqa: E731
         try:
             t0, base = time.time(), 0
-            print("\n== find groups: %s" % self.state["label"])
+            print("\n== %s" % self.state["label"])
             for day, day_dir, n in days:
                 if self.stop_flag:
                     break
-                self._set(current="finding groups %s" % day)
+                self._step("Find groups (photo series from one point): day %s" % day, 0, n)
+                self._set(current="reading the GPS and comparing the photos of the day...")
 
                 def progress(k, total, base=base):
+                    self._step(None, k, total)
                     with self.lock:
                         done = self.state["done"] = base + k
-                        self.state["eta"] = (time.time() - t0) / done * (self.state["total"] - done)
+                        self.state["eta"] = (time.time() - t0) / max(done, 1) * (self.state["total"] - done)
 
                 r = ga.group_day(day_dir, log=say, progress=progress, stop=lambda: self.stop_flag)
                 base += n
+                self._set(eta=None)
                 if r is None:
                     continue
                 with self.lock:
                     self.state["groups"] += len(r["groups"])
                     self.state["finished"].append(dict(day=day, groups=len(r["groups"])))
-                for g in day_group_names(day_dir):            # tracks of the new groups
-                    paths = track_paths(day_dir, g)
-                    if self.stop_flag or not paths or not has_pred(day_dir, paths):
-                        continue
-                    self._set(current="tracking %s / group %s (%d frames)" % (day, g, len(paths)), eta=None)
-                    res = ta.track_day_group(day_dir, g, paths, pred_dir=OUT_DIR, out_dir=TRACK_DIR, log=say)
-                    if res is not None:
-                        with self.lock:
-                            self.state["finished"].append(dict(day=day, track=g, n=len(res["tracks"])))
+                if self.stop_flag or not tracks:
+                    continue
+                self._step("Build walrus tracks: day %s" % day)
+                self._track([(day, day_dir, g) for g in day_group_names(day_dir)], True)
             if self.stop_flag:
                 self._set(stopped=True)
                 print("   stopped")
         except Exception as e:  # report to the viewer
             traceback.print_exc()
             self._set(error="%s: %s" % (type(e).__name__, e))
+            print("\n!! ERROR: %s: %s\n!! Send a screenshot of this window and of the viewer." % (type(e).__name__, e))
         finally:
             keep_awake(False)
-            self._set(running=False, current="")
+            self._set(running=False, current="", eta=None, ended=time.time())
+            s = self.state
+            print("== %s in %s: %s" % ("stopped" if s.get("stopped") else "error" if s.get("error") else "done",
+                                       fmt_sec(time.time() - t_job), s["label"]), flush=True)
+
+def fmt_sec(sec):
+    sec = int(round(sec))
+    return "%d min %02d s" % (sec // 60, sec % 60) if sec >= 60 else "%d s" % sec
 
 
 def keep_awake(on):
@@ -556,13 +627,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)}, 400)
             if not items:
                 return self._json({"error": "no frames"}, 400)
-            # regroup: the viewer's Predict button — afterwards the day is split into groups again
+            # regroup: the viewer's Predict button — afterwards the day is split into groups again and the
+            # walrus tracks are built; not for a few photos (SMALL_JOB): that would take far longer than them
+            small = bool(body.get("regroup")) and len(items) <= SMALL_JOB
             regroup = sorted({(d, os.path.dirname(os.path.dirname(out))) for d, _, out in items}) \
-                if body.get("regroup") else None
-            if not JOB.start(label, items, redo, groups, regroup=regroup):
+                if body.get("regroup") and not small else None
+            if not JOB.start("Predict: " + label, items, redo, groups, regroup=regroup, small=small):
                 return self._json({"error": "another job is running"}, 409)
             return self._json({"ok": True, "total": len(items)})
         if u.path == "/api/track":
+            # Build tracks button: all groups of a day (scope "day"), or one group
             try:
                 day = body.get("day")
                 day_dir = day_dir_of(day)
@@ -571,7 +645,13 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("bad group")
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
-            if not JOB.start("tracks %s / %s" % (day, g or "-"), [], False, [(day, day_dir, g)], force_track=True):
+            if body.get("scope") == "day":
+                if ga.load_groups(day_dir) is None:
+                    return self._json({"error": "This day has no groups yet: press Find groups first."}, 400)
+                label, todo = "Build tracks: day %s" % day, [(day, day_dir, x) for x in day_group_names(day_dir)]
+            else:
+                label, todo = "Build tracks: %s / %s" % (day, g or "-"), [(day, day_dir, g)]
+            if not JOB.start(label, [], False, todo, force_track=True):
                 return self._json({"error": "another job is running"}, 409)
             return self._json({"ok": True})
         if u.path == "/api/groups":
@@ -580,16 +660,16 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("scope") == "all":
                     if not os.path.isdir(ROOT):
                         raise ValueError("data folder not found: %s" % ROOT)
-                    dirs, label = pa.list_days(ROOT), "all days"
+                    dirs, label = pa.list_days(ROOT), "Find groups: all days"
                 else:
-                    dirs, label = [day_dir_of(body.get("day"))], "day %s" % body.get("day")
+                    dirs, label = [day_dir_of(body.get("day"))], "Find groups: day %s" % body.get("day")
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             days = [(os.path.basename(d), d, len(pa.list_day_images(d))) for d in dirs]
             days = [x for x in days if x[2]]
             if not days:
                 return self._json({"error": "no photos"}, 400)
-            if not JOB.start_groups(label, days):
+            if not JOB.start_groups(label, days, tracks=body.get("tracks", True) is not False):
                 return self._json({"error": "another job is running"}, 409)
             return self._json({"ok": True, "total": sum(x[2] for x in days)})
         if u.path == "/api/stop":

@@ -26,6 +26,10 @@ What it does:
 > it needs retraining for your surveys, write to the author at **ivan@npwc.us** and send your labelled frames:
 > see [Retraining the model](#retraining-the-model-send-your-labelled-frames).
 
+> **Keep the black console window open while you work.** It is the program itself: closing it stops the
+> prediction, grouping or tracking. **If something goes wrong, send a screenshot** of the console window and of
+> the viewer to **ivan@npwc.us** (see [The console window](#the-console-window)).
+
 ---
 
 ## Contents
@@ -33,21 +37,22 @@ What it does:
 1. [Folder layout of the program](#folder-layout-of-the-program)
 2. [Requirements](#requirements)
 3. [Installation and first start](#installation-and-first-start)
-4. [Your survey data: what the program expects](#your-survey-data-what-the-program-expects)
-5. [Processor (CPU) only](#processor-cpu-only)
-6. [The viewer](#the-viewer)
-7. [Predict](#predict)
-8. [Groups: photo series from one point](#groups-photo-series-from-one-point)
-9. [Walrus tracks and following a walrus](#walrus-tracks-and-following-a-walrus)
-10. [Sex-age status (right click on a walrus)](#sex-age-status-right-click-on-a-walrus)
-11. [To labelling and the labelling program](#to-labelling-and-the-labelling-program)
-12. [Files the program writes](#files-the-program-writes)
-13. [Model and method](#model-and-method)
-14. [Speed](#speed)
-15. [Command line](#command-line)
-16. [The viewer without the server](#the-viewer-without-the-server)
-17. [Troubleshooting](#troubleshooting)
-18. [For developers](#for-developers)
+4. [The console window: keep it open, send a screenshot on problems](#the-console-window)
+5. [Your survey data: what the program expects](#your-survey-data-what-the-program-expects)
+6. [Processor (CPU) only](#processor-cpu-only)
+7. [The viewer](#the-viewer)
+8. [Predict](#predict)
+9. [Groups: photo series from one point](#groups-photo-series-from-one-point)
+10. [Walrus tracks and following a walrus](#walrus-tracks-and-following-a-walrus)
+11. [Sex-age status (right click on a walrus)](#sex-age-status-right-click-on-a-walrus)
+12. [To labelling and the labelling program](#to-labelling-and-the-labelling-program)
+13. [Files the program writes](#files-the-program-writes)
+14. [Model and method](#model-and-method)
+15. [Speed](#speed)
+16. [Command line](#command-line)
+17. [The viewer without the server](#the-viewer-without-the-server)
+18. [Troubleshooting](#troubleshooting)
+19. [For developers](#for-developers)
 
 ---
 
@@ -151,6 +156,85 @@ it is: nothing has to be installed there and no internet is needed.
   `git pull`). Close the program first.
 - **Remove:** close the program and delete the `WLRS_AERO` folder. Nothing else was installed. Your survey
   folders keep the files the program wrote there (see [Files the program writes](#files-the-program-writes)).
+
+---
+
+## The console window
+
+`WLRS_AERO.bat` (and `labeling\WLRS_LABEL.bat`) opens a black console window next to the browser. **It is the
+program itself: do not close it while you work.** Closing it stops the program at once: a prediction, grouping
+or tracking that is running is cut off (finished photos are kept; the photos in work are predicted again next
+time). The browser tab may be closed and opened again at any time while the console window is open.
+
+**If something goes wrong** (an error message, a button that does nothing, the program stops, strange
+results): **do not close the console window**, take a screenshot of it and of the viewer (`Win` + `Shift` + `S`,
+or `PrtScn`) and send both to **ivan@npwc.us** with a few words on what you did. The console window shows the
+exact error; without it the cause can rarely be found.
+
+Everything the program does is written there, step by step (the viewer shows the same steps under the
+buttons). An example: Predict of one photo, Predict of a day of 20 photos, then **Find groups** and **Build
+tracks**:
+
+```
+======================================================================
+ WLRS AERO viewer:  http://127.0.0.1:8770/
+ folder: D:\WLRS\CompositionSurveys
+ Keep this window open while you work. Close it to stop.
+======================================================================
+ compute: CPU (24 threads)
+
+== Predict: frame S1004561.JPG
+
+-- Step 1 of 1: Predict 1 photo
+   [1/1] 20250916T2138AK_UA/05__S1004561  walruses 552  9.3s
+== done in 9 s: Predict: frame S1004561.JPG
+
+== Predict: 19 frames
+
+-- Step 1 of 1: Predict 19 photos
+   6 photos at once (separate processes)
+   [1/19] 20250916T2138AK_UA/05__S1004564  walruses 529  17.7s
+   [2/19] 20250916T2138AK_UA/05__S1004565  walruses 583  17.9s
+   ...
+   [19/19] 20250916T2138AK_UA/05__S1004694  walruses 750  12.0s
+== done in 1 min 09 s: Predict: 19 frames
+
+== Find groups: day 20250916T2138AK_UA
+
+-- Step 1 of 1: Find groups (photo series from one point): day 20250916T2138AK_UA
+   groups 20250916T2138AK_UA: 20 photos -> 2 groups at 2 points (G01 12, G02 7 +1); not in a group: 0 (0 flying/low), 1s
+== done in 1 s: Find groups: day 20250916T2138AK_UA
+
+== Build tracks: day 20250916T2138AK_UA
+
+-- Step 1 of 1: Build walrus tracks
+   tracks 20250916T2138AK_UA/G01: 12 frames, 855 tracks (706 on 2+ frames), 1.4s
+   tracks 20250916T2138AK_UA/G02: 7 frames, 1426 tracks (1108 on 2+ frames), 0.7s
+== done in 3 s: Build tracks: day 20250916T2138AK_UA
+```
+
+| Line | What it means |
+|---|---|
+| `WLRS AERO viewer:  http://127.0.0.1:8770/` | the address of the viewer; open it in Chrome or Edge if the browser did not open by itself |
+| `folder: …` | the data folder in use (chosen in the viewer: Day list → **Choose data folder…**) |
+| `Folder not found: …` | that folder does not exist (e.g. on a new computer): choose yours in the viewer |
+| `compute: CPU (24 threads)` | the model is loaded; it predicts on the processor with this many threads |
+| `== Predict: …` / `== Find groups: …` / `== Build tracks: …` | a job starts (the button you pressed and for what) |
+| `-- Step 1 of 2: …` | the step running now; the viewer shows the same list of steps |
+| `6 photos at once (separate processes)` | several photos are predicted in parallel (see [Speed](#speed)) |
+| `[2/19] day/05__S1004565  walruses 583  17.9s` | photo 2 of 19 is ready: the walruses found on it and the seconds it took (with several photos at once each one takes longer, but more are done per minute) |
+| `groups day: 20 photos -> 2 groups at 2 points (G01 12, G02 7 +1); not in a group: 0 (0 flying/low)` | result of **Find groups**: the groups with their number of photos (`+1`: overview photos of another zoom) and the photos in no group (taken while flying, taking off or landing) |
+| `tracks day/G01: 12 frames, 855 tracks (706 on 2+ frames)` | result of **Build tracks** for one group: the walruses followed through its photos; `on 2+ frames`: seen on two or more photos |
+| `nothing to build: …` | **Build tracks** found no group with predicted photos, or the tracks are up to date |
+| `sex-age status: 3 walruses of G01 found again in the new tracks` | walruses with a sex-age status found again after the tracks were built anew (see [Sex-age status](#sex-age-status-right-click-on-a-walrus)) |
+| `sex-age status not updated: …` | the statuses could not be moved to the new tracks: send a screenshot |
+| `a worker process died …` | a photo process ran out of memory: the rest goes on with fewer photos at once (slower) |
+| `stopped` | the **Stop** button was pressed |
+| `== done in …` | the job is finished (`== stopped …` after Stop, `== error …` after an error) |
+| `!! ERROR: …` and `Traceback …` lines | something failed: **send a screenshot of this window and of the viewer** |
+
+The labelling program (`labeling\WLRS_LABEL.bat`) has its own console window: it shows its address and the
+labelling folder, and errors the same way.
 
 ---
 
@@ -267,13 +351,27 @@ its status, and messages such as "no tracks on this photo".
 ## Predict
 
 **Predict** predicts **the photos selected in the list** (`Ctrl` + click, `Shift` + click, `Ctrl` + `A` for
-the whole group or day) or, with nothing selected, the photo on screen.
+the whole group or day) or, with nothing selected, the photo on screen. It does **only the prediction**:
+the groups and the walrus tracks have their own buttons under it, used when you need them:
+
+| Button | What it does | Time |
+|---|---|---|
+| **Predict** | finds the walruses on the chosen photos | ~5–10 s per photo alone; several at once (see [Speed](#speed)) |
+| **Find groups** | splits all photos of the day into photo series from one point ([Groups](#groups-photo-series-from-one-point)) | ~1 min per 1000 photos |
+| **Build tracks** | follows each walrus through the photos of its group ([Walrus tracks](#walrus-tracks-and-following-a-walrus)) | a few seconds to ~1 min per group |
+
+The usual order for a survey day: **Predict** the whole day (`Ctrl` + `A`, then Predict), then **Find
+groups**, then **Build tracks**. For a check of one or a few photos Predict alone is enough.
 
 - Selected photos are always predicted again (the program asks first when there are several).
-- After the prediction the photos of the day are **split into groups again** and the Group list is updated;
-  the tracks of the changed groups are built again when they are next shown.
-- A progress bar, the time left and **Stop** are shown while it runs. **Stop** lets the photos already in work
-  finish.
+- **What the program is doing** is shown under the buttons while it works, and stays there afterwards:
+  - the job (`Running: Predict: 20 frames`, then `Done: …`, `Stopped: …` or `Error: …`) and the time it took;
+  - its steps: `✓` done, `▶` running now (with its progress, e.g. `13 of 20 photos`), `·` still to come,
+    `✗` failed, `–` not done;
+  - the photos predicted, the walruses found, the groups found, the groups with new tracks;
+  - the time left and the photo or group being worked on;
+  - after an error its message in red: send a screenshot ([The console window](#the-console-window)).
+- **Stop** ends the job: the photos already in work are finished first.
 - Masks and counts appear as photos get ready; you can browse meanwhile. The browser may even be closed; the
   console window must stay open.
 - The computer does not go to sleep while a prediction runs (the screen may still turn off).
@@ -287,8 +385,9 @@ predicted again.
 ## Groups: photo series from one point
 
 A group is the series of photos the drone takes **while hanging over one point** (for example 120–180
-telephoto frames every 2 s plus a few wide-angle overview frames), before it flies on to the next point. After
-every **Predict** the photos of the day are split into such groups:
+telephoto frames every 2 s plus a few wide-angle overview frames), before it flies on to the next point.
+**Find groups** (the button under Predict) splits all photos of the day into such groups (it asks first, then
+shows its progress: `photos read`):
 
 - **Points** come from the GPS of the photos: hanging, neighbouring photos are a few centimetres apart; flying,
   10–25 m. Small moves of the drone (under 12 m) stay the same point. Photos taken while flying, taking off or
@@ -302,7 +401,9 @@ every **Predict** the photos of the day are split into such groups:
   point belong to its group; the walrus tracks use the series frames (main zoom) only.
 
 The photos are **not moved**: the groups are saved to `<day>\Groups.json`. Grouping takes about 1 minute per
-1000 photos (no graphics card needed). Example: a day of 699 photos → 5 points, 5 groups of 119–178 photos,
+1000 photos. Predict the day first: only predicted photos tell which series have walruses. Find groups does not
+build the walrus tracks: press **Build tracks** afterwards. Finding the groups again (e.g. after more photos
+were predicted) replaces `Groups.json`. Example: a day of 699 photos → 5 points, 5 groups of 119–178 photos,
 7 photos taken while flying.
 
 ---
@@ -316,8 +417,10 @@ the same animal in the same colour. Walruses are tracked only **within a group**
 overlay says when a photo has no tracks (no groups yet, photo in no group, overview photo of another zoom).
 Walruses without a track (seen on one photo only, or low confidence) keep the mask colour.
 
-When the group on screen has no tracks yet, or they are out of date after Predict, they are built by
-themselves (a few seconds to about 1 minute per group; the progress bar shows it).
+The tracks are built with **Build tracks** (the button under Predict): all groups of the day, a few seconds
+to about 1 minute per group; the panel under the buttons shows the group being done. It needs the groups
+(**Find groups**) and the predictions. They are not built by themselves: after the photos were predicted or the
+groups found again, the overlay says `tracks of G01 are out of date (press Build tracks)`.
 
 ### Walrus list
 
@@ -364,7 +467,7 @@ together with the counts of the group (`Sex-age in G01: F6-9 3 · M15 1 (4 walru
 A walrus without a track (a day without groups) gets its status on that photo only; when the day is grouped and
 its tracks are built, the walrus is found again and the status goes to its whole track.
 
-Walrus numbers change whenever the tracks of a group are built again (after Predict). So every walrus with a
+Walrus numbers change whenever the tracks of a group are built again (**Build tracks**). So every walrus with a
 status also keeps a point on up to 13 of its photos, and is found again by those points in the new tracks; the
 console reports how many were found again.
 
@@ -709,8 +812,16 @@ PowerShell scripts on this computer; ask the IT department to allow `app\launche
 **Controlled folder access** may protect the folder of your photos (often Documents / Desktop): allow
 `python\python.exe` of the program there, or keep the survey data in another folder.
 
-**No walrus tracks on a photo.** The day has no groups yet (predict it), the photo is in no group (taken while
-flying), or it is an overview photo of another zoom. The overlay says which.
+**No walrus tracks on a photo.** The day has no groups yet (press **Find groups**, then **Build tracks**), the
+tracks are not built or out of date (press **Build tracks**), the photo is in no group (taken while flying), or
+it is an overview photo of another zoom. The overlay says which.
+
+**It is not clear what the program is doing.** The panel under the Predict button lists the steps of the job
+(`▶` = running now, with its progress) and stays after the job with what was done. The console window shows
+the same, line by line ([The console window](#the-console-window)).
+
+**Anything else goes wrong.** Keep the console window open, take a screenshot of it and of the viewer, and send
+both to **ivan@npwc.us** with a few words on what you did.
 
 **A sex-age status cannot be saved.** The viewer was opened on its own (`viewer.html`), not through
 `WLRS_AERO.bat`.
@@ -740,9 +851,13 @@ not off; 2.5× hides them. A smaller value (2×) hides more, but may also hide t
 - **Other Windows computers:** the launcher sets `PYTHONUTF8=1` (the server's output goes through a pipe, in the
   ANSI code page otherwise: a non-Latin path would stop it); files are replaced with `app\winfs.py` (retries
   while the antivirus, OneDrive or the server itself holds the old file for a moment).
-- **Hidden features.** Some older controls are not in the viewer for now (the "Individual walrus" panel with
-  "Build tracks", the separate Frame / Selected / Group / Day / All days predict buttons, "Find groups"). Their
-  code and server endpoints are kept in `viewer.html` (`#later`) and `wlrs_server.py`.
+- **Jobs** (`wlrs_server.py`, class `Job`): one at a time; each has a list of steps (`steps`, `step`,
+  `stepDone` / `stepTotal`) that `/api/status` gives to the viewer and that is printed to the console
+  (`-- Step k of n`). Predict, Find groups (`/api/groups`, `tracks: false`) and Build tracks (`/api/track`,
+  `scope: "day"`) are separate jobs; the viewer never starts one by itself.
+- **Hidden features.** Some older controls are not in the viewer for now (the "Individual walrus" panel, the
+  separate Frame / Selected / Group / Day / All days predict buttons, "Find groups: All days"). Their code and
+  server endpoints are kept in `viewer.html` (`#later`) and `wlrs_server.py`.
 - **Model files:** `models\walrus_seg.onnx` (ONNX, input 640 × 640) and `models\walrus_seg.json` (classes, tile
   size and overlap, training input size). A different ONNX model of the same kind (Ultralytics YOLO-seg export,
   one class) can be used with `--model` or by replacing these two files.
